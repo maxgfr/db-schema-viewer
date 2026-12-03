@@ -10,9 +10,11 @@ import type * as Pqbox from "pqbox";
  *   reload and is unreadable once the tab is closed (the key alone opens
  *   nothing).
  *
- * The additional data binds every ciphertext to this store and to where it is
- * kept, so one moved elsewhere does not open. A missing, altered or
- * undecryptable secret reads as "" (the user is asked for it again).
+ * Stored format: a version byte, then the pqbox ciphertext. The additional data
+ * is the label `db-schema-viewer/v<version>/<purpose>`, where the purpose says
+ * where the ciphertext is kept, so one moved elsewhere does not open. An unknown
+ * version, or a missing, altered or undecryptable secret, reads as "" (the user
+ * is asked for it again).
  *
  * What it does not protect against: anything that can read this browser
  * profile's storage, or run script on this origin (an XSS, or another project
@@ -30,12 +32,21 @@ const STORE = "kv";
 const KEY_ID = "key";
 const SECRET_ID = "secret";
 const KEY_BYTES = 32;
-/** Version of what is stored; part of the additional data. */
-const FORMAT = "db-schema-viewer/secret/1";
+/** Version of the stored format: its first byte, and part of the label. Others are refused. */
+export const SECRET_FORMAT_VERSION = 1;
+
+/** The additional data of a ciphertext: `db-schema-viewer/v<version>/<purpose>`. */
+export function secretLabel(purpose: string, version = SECRET_FORMAT_VERSION): Uint8Array {
+  return new TextEncoder().encode(`db-schema-viewer/v${version}/${purpose}`);
+}
 
 let pqboxModule: Promise<typeof Pqbox> | null = null;
+/** pqbox, imported once; a failed import is retried on the next call. */
 function loadPqbox(): Promise<typeof Pqbox> {
-  pqboxModule ??= import("pqbox");
+  pqboxModule ??= import("pqbox").catch((error: unknown) => {
+    pqboxModule = null;
+    throw error;
+  });
   return pqboxModule;
 }
 
@@ -162,7 +173,8 @@ function deleteDatabase(name: string): Promise<void> {
 
 export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): SecretStore {
   const encoder = new TextEncoder();
-  const aad = (where: "indexeddb" | "session") => encoder.encode([FORMAT, dbName, sessionKey, where].join("\0"));
+  /** The purpose names the store and where the ciphertext is kept. */
+  const purpose = (remembered: boolean) => (remembered ? `indexeddb:${dbName}` : `session:${sessionKey}`);
 
   /** The stored key, created (by pqbox) in the same transaction when there is none. */
   async function keyFor(create: boolean): Promise<Uint8Array | null> {
@@ -201,12 +213,12 @@ export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): S
     async read(remembered) {
       if (!hasIndexedDB()) return "";
       try {
-        const ciphertext = remembered ? await storedCiphertext() : fromBase64(readSession(sessionKey) ?? "");
-        if (!ciphertext || ciphertext.length === 0) return "";
+        const stored = remembered ? await storedCiphertext() : fromBase64(readSession(sessionKey) ?? "");
+        if (!stored || stored[0] !== SECRET_FORMAT_VERSION) return "";
         const key = await keyFor(false);
         if (!key) return "";
         const { decrypt } = await loadPqbox();
-        const plain = decrypt(key, ciphertext, { aad: aad(remembered ? "indexeddb" : "session") });
+        const plain = decrypt(key, stored.subarray(1), { aad: secretLabel(purpose(remembered)) });
         return new TextDecoder("utf-8", { fatal: true }).decode(plain);
       } catch {
         // Missing, altered or encrypted under another key: ask for the secret again.
@@ -223,9 +235,10 @@ export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): S
         const key = await keyFor(true);
         if (!key) return false;
         const { encrypt } = await loadPqbox();
-        const ciphertext = encrypt(key, encoder.encode(secret), {
-          aad: aad(remembered ? "indexeddb" : "session"),
-        });
+        const sealed = encrypt(key, encoder.encode(secret), { aad: secretLabel(purpose(remembered)) });
+        const ciphertext = new Uint8Array(1 + sealed.length);
+        ciphertext[0] = SECRET_FORMAT_VERSION;
+        ciphertext.set(sealed, 1);
         if (!remembered) return writeSession(sessionKey, toBase64(ciphertext));
         await transact<void>(dbName, "readwrite", (store) => {
           store.put(ciphertext, SECRET_ID);

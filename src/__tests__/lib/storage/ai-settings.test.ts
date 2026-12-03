@@ -11,6 +11,7 @@ import {
   type AISettings,
 } from "@/lib/storage/ai-settings";
 import { decrypt, encrypt, generateKey } from "pqbox";
+import { SECRET_FORMAT_VERSION, secretLabel } from "@/lib/storage/secret-store";
 
 const testSettings: AISettings = {
   apiKey: "test-key-123",
@@ -73,10 +74,8 @@ async function writeRawSecret(id: "key" | "secret", value: Uint8Array): Promise<
   });
 }
 
-const AAD = (where: string) =>
-  new TextEncoder().encode(
-    ["db-schema-viewer/secret/1", "db-schema-viewer-secrets", "db-schema-viewer:ai-settings-key", where].join("\0"),
-  );
+const AAD = (where: "indexeddb" | "session") =>
+  secretLabel(where === "indexeddb" ? "indexeddb:db-schema-viewer-secrets" : "session:db-schema-viewer:ai-settings-key");
 
 function toBase64(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes));
@@ -120,9 +119,11 @@ describe("ai-settings storage", () => {
     const { key, secret } = await readRawSecrets();
     expect(key).toHaveLength(32);
     expect(secret).toBeDefined();
-    // A pqbox AEAD ciphertext: "PQB", a format version, type 0x31, cipher 0x01 (XChaCha20-Poly1305).
-    expect(new TextDecoder().decode(secret!.slice(0, 3))).toBe("PQB");
-    expect([secret![4], secret![5]]).toEqual([0x31, 0x01]);
+    // The format version, then a pqbox AEAD ciphertext: "PQB", its own version, type 0x31,
+    // cipher 0x01 (XChaCha20-Poly1305).
+    expect(secret![0]).toBe(SECRET_FORMAT_VERSION);
+    expect(new TextDecoder().decode(secret!.slice(1, 4))).toBe("PQB");
+    expect([secret![5], secret![6]]).toEqual([0x31, 0x01]);
     expect(new TextDecoder().decode(secret!)).not.toContain("test-key-123");
   });
 
@@ -197,15 +198,17 @@ describe("ai-settings storage", () => {
   it("encrypts with XChaCha20-Poly1305 under the stored key, bound to where it is kept", async () => {
     await saveAISettings(testSettings, { rememberKey: true });
     const { key, secret } = await readRawSecrets();
-    expect(new TextDecoder().decode(decrypt(key!, secret!, { aad: AAD("indexeddb") }))).toBe("test-key-123");
+    const sealed = secret!.subarray(1);
+    expect(new TextDecoder().decode(decrypt(key!, sealed, { aad: AAD("indexeddb") }))).toBe("test-key-123");
+    expect(new TextDecoder().decode(AAD("indexeddb"))).toBe("db-schema-viewer/v1/indexeddb:db-schema-viewer-secrets");
     // The same ciphertext, read as if it were kept for the tab, does not open.
-    expect(() => decrypt(key!, secret!, { aad: AAD("session") })).toThrow();
+    expect(() => decrypt(key!, sealed, { aad: AAD("session") })).toThrow();
   });
 
   it("asks for the key again when the remembered ciphertext was altered", async () => {
     await saveAISettings(testSettings, { rememberKey: true });
     const { secret } = await readRawSecrets();
-    for (const index of [0, 6, 20, secret!.length - 1]) {
+    for (const index of [1, 7, 21, secret!.length - 1]) {
       const altered = secret!.slice();
       altered[index] = altered[index]! ^ 1;
       await writeRawSecret("secret", altered);
@@ -253,9 +256,23 @@ describe("ai-settings storage", () => {
   it("opens a ciphertext made elsewhere with the stored key and the right additional data", async () => {
     await saveAISettings(testSettings, { rememberKey: true });
     const { key } = await readRawSecrets();
-    await writeRawSecret("secret", encrypt(key!, new TextEncoder().encode("sk-other"), { aad: AAD("indexeddb") }));
+    const sealed = encrypt(key!, new TextEncoder().encode("sk-other"), { aad: AAD("indexeddb") });
+    await writeRawSecret("secret", new Uint8Array([SECRET_FORMAT_VERSION, ...sealed]));
     resetAISettingsCacheForTests();
     expect((await loadAISettings())?.apiKey).toBe("sk-other");
+    // The same ciphertext without its version byte, or under an unknown version, is refused.
+    for (const stored of [sealed, new Uint8Array([2, ...sealed]), new Uint8Array([0, ...sealed])]) {
+      await writeRawSecret("secret", stored);
+      resetAISettingsCacheForTests();
+      expect(await loadAISettings()).toBeNull();
+    }
+    // A label of another version does not open either.
+    const v2 = encrypt(key!, new TextEncoder().encode("sk-other"), {
+      aad: secretLabel("indexeddb:db-schema-viewer-secrets", 2),
+    });
+    await writeRawSecret("secret", new Uint8Array([SECRET_FORMAT_VERSION, ...v2]));
+    resetAISettingsCacheForTests();
+    expect(await loadAISettings()).toBeNull();
   });
 
   it("clears the key and every ciphertext", async () => {
