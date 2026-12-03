@@ -1,3 +1,10 @@
+# [3.1.0](https://github.com/maxgfr/db-schema-viewer/compare/v3.0.1...v3.1.0) (2026-12-03)
+
+
+### Features
+
+* **web:** encrypt the stored AI key with XChaCha20-Poly1305 via pqbox ([506030e](https://github.com/maxgfr/db-schema-viewer/commit/506030ee0842d7fef25d09b35027feb9fbc54214)), closes [#29](https://github.com/maxgfr/db-schema-viewer/issues/29)
+
 ## [3.0.1](https://github.com/maxgfr/db-schema-viewer/compare/v3.0.0...v3.0.1) (2026-11-02)
 
 
