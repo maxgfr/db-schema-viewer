@@ -3,7 +3,9 @@ import { buildContentSecurityPolicy } from "@/lib/security/csp.mjs";
 
 describe("buildContentSecurityPolicy", () => {
   it("does not allow eval in production", () => {
-    expect(buildContentSecurityPolicy()).not.toContain("unsafe-eval");
+    expect(buildContentSecurityPolicy()).not.toContain("'unsafe-eval'");
+    // WebAssembly compilation only, for pqbox.
+    expect(buildContentSecurityPolicy()).toContain("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';");
     expect(buildContentSecurityPolicy({ dev: true })).toContain("'unsafe-eval'");
   });
 

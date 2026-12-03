@@ -10,7 +10,7 @@ import {
   wereAISettingsKept,
   type AISettings,
 } from "@/lib/storage/ai-settings";
-import { secureStorage } from "llm-connect";
+import { decrypt, encrypt, generateKey } from "pqbox";
 
 const testSettings: AISettings = {
   apiKey: "test-key-123",
@@ -30,7 +30,8 @@ function clearCookies() {
   }
 }
 
-async function readRawSecrets(dbName = "db-schema-viewer-secrets"): Promise<unknown[]> {
+/** The raw records of the secrets database: the pqbox key and the remembered ciphertext. */
+async function readRawSecrets(dbName = "db-schema-viewer-secrets"): Promise<{ key?: Uint8Array; secret?: Uint8Array }> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(dbName);
     open.onerror = () => reject(open.error);
@@ -38,17 +39,51 @@ async function readRawSecrets(dbName = "db-schema-viewer-secrets"): Promise<unkn
       const db = open.result;
       if (!db.objectStoreNames.contains("kv")) {
         db.close();
-        resolve([]);
+        resolve({});
         return;
       }
-      const request = db.transaction("kv", "readonly").objectStore("kv").getAll();
-      request.onsuccess = () => {
+      const store = db.transaction("kv", "readonly").objectStore("kv");
+      const key = store.get("key");
+      const secret = store.get("secret");
+      secret.onsuccess = () => {
         db.close();
-        resolve(request.result as unknown[]);
+        const bytes = (value: unknown) =>
+          ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : undefined;
+        resolve({ key: bytes(key.result), secret: bytes(secret.result) });
       };
-      request.onerror = () => reject(request.error);
+      secret.onerror = () => reject(secret.error);
     };
   });
+}
+
+async function writeRawSecret(id: "key" | "secret", value: Uint8Array): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("db-schema-viewer-secrets");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction("kv", "readwrite");
+      tx.objectStore("kv").put(value, id);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+
+const AAD = (where: string) =>
+  new TextEncoder().encode(
+    ["db-schema-viewer/secret/1", "db-schema-viewer-secrets", "db-schema-viewer:ai-settings-key", where].join("\0"),
+  );
+
+function toBase64(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes));
+}
+
+function fromBase64(text: string): Uint8Array {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 }
 
 describe("ai-settings storage", () => {
@@ -82,23 +117,23 @@ describe("ai-settings storage", () => {
       const key = localStorage.key(i)!;
       expect(localStorage.getItem(key)).not.toContain("test-key-123");
     }
-    const raw = await readRawSecrets();
-    expect(raw.length).toBeGreaterThan(0);
-    const cryptoKey = raw.find((value) => value instanceof CryptoKey) as CryptoKey | undefined;
-    expect(cryptoKey?.extractable).toBe(false);
-    expect(JSON.stringify(raw)).not.toContain("test-key-123");
-    const blob = raw.find((value) => !(value instanceof CryptoKey)) as { ciphertext: ArrayBuffer };
-    expect(new TextDecoder().decode(blob.ciphertext)).not.toContain("test-key-123");
+    const { key, secret } = await readRawSecrets();
+    expect(key).toHaveLength(32);
+    expect(secret).toBeDefined();
+    // A pqbox AEAD ciphertext: "PQB", a format version, type 0x31, cipher 0x01 (XChaCha20-Poly1305).
+    expect(new TextDecoder().decode(secret!.slice(0, 3))).toBe("PQB");
+    expect([secret![4], secret![5]]).toEqual([0x31, 0x01]);
+    expect(new TextDecoder().decode(secret!)).not.toContain("test-key-123");
   });
 
   it("keeps the key encrypted for the tab when rememberKey is false", async () => {
     await saveAISettings(testSettings, { rememberKey: false });
     expect((await loadAISettings())?.apiKey).toBe("test-key-123");
-    expect((await readRawSecrets()).some((value) => !(value instanceof CryptoKey))).toBe(false);
+    expect((await readRawSecrets()).secret).toBeUndefined();
     for (let i = 0; i < sessionStorage.length; i++) {
       expect(sessionStorage.getItem(sessionStorage.key(i)!)).not.toContain("test-key-123");
     }
-    expect(sessionStorage.getItem("db-schema-viewer:ai-settings-key")).toContain("ciphertext");
+    expect(sessionStorage.getItem("db-schema-viewer:ai-settings-key")).toMatch(/^[A-Za-z0-9+/]+=*$/);
 
     // A reload keeps it, closing the tab loses it
     resetAISettingsCacheForTests();
@@ -111,8 +146,7 @@ describe("ai-settings storage", () => {
   it("forgets a previously remembered key when rememberKey is turned off", async () => {
     await saveAISettings(testSettings, { rememberKey: true });
     await saveAISettings(testSettings, { rememberKey: false });
-    const raw = await readRawSecrets();
-    expect(raw.some((value) => !(value instanceof CryptoKey))).toBe(false);
+    expect((await readRawSecrets()).secret).toBeUndefined();
   });
 
   it("clears previous provider metadata when switching to a minimal configuration", async () => {
@@ -160,66 +194,76 @@ describe("ai-settings storage", () => {
     expect((await loadAISettingsDraft())?.language).toBe("ja");
   });
 
-  it("migrates legacy db-sv-* cookies once and deletes them", async () => {
-    document.cookie = "db-sv-api-key=legacy-key; path=/";
-    document.cookie = "db-sv-model=claude-sonnet; path=/";
-    document.cookie = "db-sv-provider-id=anthropic; path=/";
-    document.cookie = "db-sv-language=German; path=/";
-
-    const loaded = await loadAISettings();
-    expect(loaded?.apiKey).toBe("legacy-key");
-    expect(loaded?.model).toBe("claude-sonnet");
-    expect(loaded?.providerId).toBe("anthropic");
-    expect(loaded?.language).toBe("de");
-    expect(document.cookie).not.toContain("db-sv-");
-
-    resetAISettingsCacheForTests();
-    expect((await loadAISettings())?.apiKey).toBe("legacy-key");
+  it("encrypts with XChaCha20-Poly1305 under the stored key, bound to where it is kept", async () => {
+    await saveAISettings(testSettings, { rememberKey: true });
+    const { key, secret } = await readRawSecrets();
+    expect(new TextDecoder().decode(decrypt(key!, secret!, { aad: AAD("indexeddb") }))).toBe("test-key-123");
+    // The same ciphertext, read as if it were kept for the tab, does not open.
+    expect(() => decrypt(key!, secret!, { aad: AAD("session") })).toThrow();
   });
 
-  it("moves settings saved under the db-sv-* names, key included, and erases the old copy", async () => {
-    const legacy = secureStorage({ prefsKey: "db-sv-ai-settings", dbName: "db-sv-secrets" });
-    await legacy.save({ ...testSettings, language: "fr" }, { rememberKey: true });
-
-    const loaded = await loadAISettings();
-    expect(loaded?.apiKey).toBe("test-key-123");
-    expect(loaded?.model).toBe("gpt-4o");
-    expect(loaded?.rememberKey).toBe(true);
-    expect(localStorage.getItem("db-sv-ai-settings")).toBeNull();
-    const databases = (await indexedDB.databases()).map((db) => db.name);
-    expect(databases).not.toContain("db-sv-secrets");
-    expect(await readRawSecrets()).not.toHaveLength(0);
-
-    resetAISettingsCacheForTests();
-    expect((await loadAISettings())?.apiKey).toBe("test-key-123");
-  });
-
-  it("moves a key kept for the tab only", async () => {
-    const legacy = secureStorage({ prefsKey: "db-sv-ai-settings", dbName: "db-sv-secrets" });
-    await legacy.save(testSettings, { rememberKey: false });
-    expect((await loadAISettings())?.apiKey).toBe("test-key-123");
-    expect(sessionStorage.getItem("db-sv-ai-settings-key")).toBeNull();
-    expect(sessionStorage.getItem("db-schema-viewer:ai-settings-key")).toContain("ciphertext");
-  });
-
-  it("keeps the db-sv-* copy when the new one cannot be stored, and moves it later", async () => {
-    const legacy = secureStorage({ prefsKey: "db-sv-ai-settings", dbName: "db-sv-secrets" });
-    await legacy.save(testSettings, { rememberKey: true });
-    const original = localStorage.setItem.bind(localStorage);
-    const full = vi.spyOn(localStorage, "setItem").mockImplementation((key: string, value: string) => {
-      if (key === "db-schema-viewer:ai-settings") throw new DOMException("Full", "QuotaExceededError");
-      original(key, value);
-    });
-    try {
-      await loadAISettings();
-      expect(localStorage.getItem("db-sv-ai-settings")).not.toBeNull();
-      expect(localStorage.getItem("db-schema-viewer:ai-settings")).toBeNull();
-    } finally {
-      full.mockRestore();
+  it("asks for the key again when the remembered ciphertext was altered", async () => {
+    await saveAISettings(testSettings, { rememberKey: true });
+    const { secret } = await readRawSecrets();
+    for (const index of [0, 6, 20, secret!.length - 1]) {
+      const altered = secret!.slice();
+      altered[index] = altered[index]! ^ 1;
+      await writeRawSecret("secret", altered);
+      resetAISettingsCacheForTests();
+      expect(await loadAISettings()).toBeNull();
+      expect((await loadAISettingsDraft())?.apiKey).toBe("");
     }
+    // Cut short.
+    await writeRawSecret("secret", secret!.slice(0, 20));
     resetAISettingsCacheForTests();
-    expect((await loadAISettings())?.apiKey).toBe("test-key-123");
-    expect(localStorage.getItem("db-sv-ai-settings")).toBeNull();
+    expect(await loadAISettings()).toBeNull();
+  });
+
+  it("asks for the key again when the ciphertext for the tab was altered", async () => {
+    await saveAISettings(testSettings, { rememberKey: false });
+    const stored = fromBase64(sessionStorage.getItem("db-schema-viewer:ai-settings-key")!);
+    stored[stored.length - 1] = stored[stored.length - 1]! ^ 1;
+    sessionStorage.setItem("db-schema-viewer:ai-settings-key", toBase64(stored));
+    resetAISettingsCacheForTests();
+    expect(await loadAISettings()).toBeNull();
+    sessionStorage.setItem("db-schema-viewer:ai-settings-key", "not base64!");
+    resetAISettingsCacheForTests();
+    expect(await loadAISettings()).toBeNull();
+  });
+
+  it("does not open a ciphertext under another key", async () => {
+    await saveAISettings(testSettings, { rememberKey: true });
+    await writeRawSecret("key", generateKey());
+    resetAISettingsCacheForTests();
+    expect(await loadAISettings()).toBeNull();
+  });
+
+  it("does not open a ciphertext moved from the tab's storage to the device's", async () => {
+    await saveAISettings(testSettings, { rememberKey: false });
+    const moved = fromBase64(sessionStorage.getItem("db-schema-viewer:ai-settings-key")!);
+    localStorage.setItem(
+      "db-schema-viewer:ai-settings",
+      JSON.stringify({ model: "gpt-4o", providerId: "openai", rememberKey: true }),
+    );
+    await writeRawSecret("secret", moved);
+    resetAISettingsCacheForTests();
+    expect(await loadAISettings()).toBeNull();
+  });
+
+  it("opens a ciphertext made elsewhere with the stored key and the right additional data", async () => {
+    await saveAISettings(testSettings, { rememberKey: true });
+    const { key } = await readRawSecrets();
+    await writeRawSecret("secret", encrypt(key!, new TextEncoder().encode("sk-other"), { aad: AAD("indexeddb") }));
+    resetAISettingsCacheForTests();
+    expect((await loadAISettings())?.apiKey).toBe("sk-other");
+  });
+
+  it("clears the key and every ciphertext", async () => {
+    await saveAISettings(testSettings, { rememberKey: true });
+    await clearAISettings();
+    const databases = (await indexedDB.databases()).map((db) => db.name);
+    expect(databases).not.toContain("db-schema-viewer-secrets");
+    expect(sessionStorage.getItem("db-schema-viewer:ai-settings-key")).toBeNull();
   });
 
   it("reports settings the browser did not keep", async () => {

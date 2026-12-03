@@ -422,7 +422,7 @@ export const it: Record<string, string> = {
   "settings.openAiCompatibleWarning": "Questo provider deve essere compatibile con OpenAI e supportare richieste lato client (CORS abilitato).",
   "settings.keyStorageInfo": "Inviata solo al provider IA scelto, direttamente dal tuo browser. Mai salvata nei cookie.",
   "settings.rememberKey": "Ricorda la chiave su questo dispositivo",
-  "settings.rememberKeyHint": "Cifrata con una chiave del browser non esportabile e conservata su questo dispositivo. Se deselezionato, la chiave resta cifrata solo per questa scheda e viene dimenticata alla chiusura.",
+  "settings.rememberKeyHint": "Cifrata con XChaCha20-Poly1305 (tramite pqbox) e conservata su questo dispositivo. Se deselezionato, la chiave resta cifrata solo per questa scheda e viene dimenticata alla chiusura.",
   "settings.catalogError": "Impossibile caricare il catalogo dei modelli.",
   "settings.retry": "Riprova",
   "settings.test": "Test",

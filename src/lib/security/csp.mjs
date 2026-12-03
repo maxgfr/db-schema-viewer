@@ -4,7 +4,8 @@
 //
 // 'unsafe-inline' stays on scripts because Next injects inline bootstrap
 // scripts and nonces are impossible in a static export. 'unsafe-eval' is only
-// needed by the dev server.
+// needed by the dev server. 'wasm-unsafe-eval' lets pqbox (the AI key's
+// encryption) compile its WebAssembly module; it does not allow JavaScript eval.
 
 /**
  * @param {{ dev?: boolean, meta?: boolean }} [options]
@@ -14,7 +15,7 @@
 export function buildContentSecurityPolicy({ dev = false, meta = false } = {}) {
   const directives = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",

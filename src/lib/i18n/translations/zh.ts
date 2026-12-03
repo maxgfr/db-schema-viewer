@@ -422,7 +422,7 @@ export const zh: Record<string, string> = {
   "settings.openAiCompatibleWarning": "该服务商必须兼容 OpenAI 并支持客户端请求（已启用 CORS）。",
   "settings.keyStorageInfo": "仅直接从您的浏览器发送给您选择的 AI 服务商。从不存储在 Cookie 中。",
   "settings.rememberKey": "在此设备上记住密钥",
-  "settings.rememberKeyHint": "使用无法导出的浏览器密钥加密，并保存在此设备上。不勾选时，密钥仅为此标签页加密保存，关闭标签页即被遗忘。",
+  "settings.rememberKeyHint": "使用 XChaCha20-Poly1305（通过 pqbox）加密，并保存在此设备上。不勾选时，密钥仅为此标签页加密保存，关闭标签页即被遗忘。",
   "settings.catalogError": "无法加载模型目录。",
   "settings.retry": "重试",
   "settings.test": "测试",

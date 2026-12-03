@@ -422,7 +422,7 @@ export const de: Record<string, string> = {
   "settings.openAiCompatibleWarning": "Dieser Anbieter muss OpenAI-kompatibel sein und clientseitige Anfragen unterstützen (CORS aktiviert).",
   "settings.keyStorageInfo": "Wird nur an den gewählten KI-Anbieter gesendet, direkt aus deinem Browser. Nie in Cookies gespeichert.",
   "settings.rememberKey": "Schlüssel auf diesem Gerät merken",
-  "settings.rememberKeyHint": "Mit einem nicht exportierbaren Browser-Schlüssel verschlüsselt und auf diesem Gerät gespeichert. Ohne Häkchen bleibt der Schlüssel nur für diesen Tab verschlüsselt und wird beim Schließen vergessen.",
+  "settings.rememberKeyHint": "Mit XChaCha20-Poly1305 (über pqbox) verschlüsselt und auf diesem Gerät gespeichert. Ohne Häkchen bleibt der Schlüssel nur für diesen Tab verschlüsselt und wird beim Schließen vergessen.",
   "settings.catalogError": "Der Modellkatalog konnte nicht geladen werden.",
   "settings.retry": "Erneut versuchen",
   "settings.test": "Testen",

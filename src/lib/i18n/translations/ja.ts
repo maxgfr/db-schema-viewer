@@ -422,7 +422,7 @@ export const ja: Record<string, string> = {
   "settings.openAiCompatibleWarning": "このプロバイダーはOpenAI互換で、クライアントサイドリクエストをサポート（CORS有効）している必要があります。",
   "settings.keyStorageInfo": "選択したAIプロバイダーにのみ、ブラウザから直接送信されます。Cookieには保存されません。",
   "settings.rememberKey": "このデバイスでキーを記憶する",
-  "settings.rememberKeyHint": "エクスポートできないブラウザ鍵で暗号化され、このデバイスに保存されます。オフの場合、キーはこのタブでのみ暗号化して保持され、タブを閉じると消去されます。",
+  "settings.rememberKeyHint": "XChaCha20-Poly1305（pqbox 経由）で暗号化され、このデバイスに保存されます。オフの場合、キーはこのタブでのみ暗号化して保持され、タブを閉じると消去されます。",
   "settings.catalogError": "モデルカタログを読み込めませんでした。",
   "settings.retry": "再試行",
   "settings.test": "テスト",

@@ -8,6 +8,25 @@ async function openSchema(page: import("@playwright/test").Page) {
   await page.locator('input[type="file"]').setInputFiles({ name: "data.sql", mimeType: "text/plain", buffer: Buffer.from("CREATE TABLE users(id INT PRIMARY KEY, name TEXT, amount INT);") });
   await expect(page.locator(".react-flow__node-table")).toHaveCount(1);
 }
+/**
+ * Saves a local endpoint and a key through the settings dialog, so the key goes through the
+ * real storage (encrypted with pqbox for this tab) before the AI reads it back.
+ */
+async function configureAI(page: import("@playwright/test").Page, baseURL: string) {
+  await page.route("https://models.dev/**", (route) => route.abort());
+  await page.route("https://openrouter.ai/**", (route) => route.abort());
+  await page.getByRole("button", { name: "AI Settings", exact: true }).click();
+  await page.getByRole("checkbox", { name: /custom/i }).check();
+  await page.getByPlaceholder("http://localhost:11434/v1").fill(new URL("/v1", baseURL).href);
+  await page.getByPlaceholder(/llama3\.2/).fill("test-model");
+  await page.getByPlaceholder("sk-...").fill("test-key");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/saved/i).first()).toBeVisible();
+}
+/** The key the provider received, from the Authorization header. */
+function bearer(route: import("@playwright/test").Route): string | undefined {
+  return route.request().headers().authorization?.replace(/^Bearer /, "");
+}
 test("dump sorting, filtering, CSV, replacement and generated charts", async ({ page }) => {
   await openSchema(page);
   await page.getByRole("button", { name: "Data Explorer", exact: true }).click();
@@ -38,19 +57,16 @@ test("dump sorting, filtering, CSV, replacement and generated charts", async ({ 
   await expect(page.getByText("Chart Type", { exact: true })).toBeVisible();
 });
 
-test("AI streams a mocked response and retains conversation when reopened", async ({ page, context, baseURL }) => {
-  await context.addCookies([
-    { name: "db-sv-api-key", value: "test-key", url: baseURL! },
-    { name: "db-sv-custom-endpoint", value: encodeURIComponent(new URL("/v1", baseURL).href), url: baseURL! },
-    { name: "db-sv-custom-model", value: "test-model", url: baseURL! },
-  ]);
+test("AI streams a mocked response and retains conversation when reopened", async ({ page, baseURL }) => {
   await page.route("**/v1/chat/completions", async (route) => {
+    if (bearer(route) !== "test-key") return route.fulfill({ status: 401, json: { error: { message: "bad key" } } });
     await route.fulfill({ contentType: "text/event-stream", body:
       'data: {"id":"test","object":"chat.completion.chunk","created":1,"model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"The users table has a primary key."},"finish_reason":null}]}\n\n' +
       'data: {"id":"test","object":"chat.completion.chunk","created":1,"model":"test","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n' +
       'data: [DONE]\n\n' });
   });
   await openSchema(page);
+  await configureAI(page, baseURL!);
   await page.getByRole("button", { name: "AI", exact: true }).click();
   await page.getByPlaceholder("Ask about your schema...").fill("Explain the keys");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -60,19 +76,15 @@ test("AI streams a mocked response and retains conversation when reopened", asyn
   await expect(page.getByText("The users table has a primary key.", { exact: true })).toBeVisible();
 });
 
-test("AI challenge renders and exports a mocked structured review", async ({ page, context, baseURL }) => {
-  await context.addCookies([
-    { name: "db-sv-api-key", value: "test-key", url: baseURL! },
-    { name: "db-sv-custom-endpoint", value: encodeURIComponent(new URL("/v1", baseURL).href), url: baseURL! },
-    { name: "db-sv-custom-model", value: "test-model", url: baseURL! },
-  ]);
+test("AI challenge renders and exports a mocked structured review", async ({ page, baseURL }) => {
   const review = { overallScore: 88, summary: "Review completed", issues: [{ severity: "warning", category: "indexing", table: "users", description: "Consider an index on name", suggestion: "Measure query plans" }] };
-  await page.route("**/v1/chat/completions", (route) => route.fulfill({ json: {
+  await page.route("**/v1/chat/completions", (route) => bearer(route) !== "test-key" ? route.fulfill({ status: 401, json: { error: { message: "bad key" } } }) : route.fulfill({ json: {
     id: "test", object: "chat.completion", created: 1, model: "test",
     choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(review) }, finish_reason: "stop" }],
     usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
   } }));
   await openSchema(page);
+  await configureAI(page, baseURL!);
   await page.getByRole("button", { name: "AI", exact: true }).click();
   await page.getByRole("button", { name: "Challenge", exact: true }).click();
   await page.getByRole("button", { name: "Challenge My Schema", exact: true }).click();

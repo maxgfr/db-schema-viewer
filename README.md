@@ -13,7 +13,7 @@
 
 ## Philosophy
 
-- **Local parsing and visualization** — no application backend or account. AI features call the configured provider directly. API keys encrypted in IndexedDB, projects in IndexedDB.
+- **Local parsing and visualization** — no application backend or account. AI features call the configured provider directly. API keys encrypted (XChaCha20-Poly1305 via pqbox) in the browser, projects in IndexedDB.
 - **Simple UI** — upload a schema, see a diagram. Primary keys, foreign keys, relations (1:1, 1:N, N:M) visible at a glance.
 - **Schema analysis, not schema editing** — the tool is a *viewer* and *analyzer*, not a full database designer.
 - **Multi-format input** — SQL (9 dialects), Drizzle ORM, Prisma, TypeORM, Sequelize, MikroORM, Kysely, DBML.
@@ -76,7 +76,7 @@ Weighted pattern matching detects the database type from SQL syntax:
 - **Report export** — Download challenge results as JSON or Markdown
 - **Review by category** — Filter issues by severity (critical/warning/info) and category (naming, security, performance...)
 - **Multi-provider** — OpenAI, Anthropic, Google Gemini, Mistral, or any OpenAI-compatible endpoint
-- **Secure** — API keys never leave the browser except to the chosen provider. The key is never stored in clear text: it is encrypted with AES-GCM under a non-extractable browser key. With "Remember the key on this device", the ciphertext is kept in IndexedDB; unchecked (the default), in sessionStorage, so it survives a reload and is gone when the tab closes. A custom endpoint must use https, or plain http on this machine (Ollama, LM Studio). Other AI settings live in localStorage. A Content-Security-Policy restricts scripts, objects, base URIs and form targets
+- **Secure** — API keys never leave the browser except to the chosen provider. The key is never stored in clear text: it is encrypted with XChaCha20-Poly1305 via [pqbox](https://github.com/maxgfr/pqbox), under a random 256-bit key kept in IndexedDB. With "Remember the key on this device", the ciphertext is kept in IndexedDB; unchecked (the default), in sessionStorage, so it survives a reload and is unreadable once the tab closes. The encryption key sits in the same browser storage, so whatever can read this browser profile, or run script on this origin (shared with the other project pages of maxgfr.github.io), can still decrypt it; the Content-Security-Policy, which restricts scripts, objects, base URIs and form targets, is the defence against injected script. A custom endpoint must use https, or plain http on this machine (Ollama, LM Studio). Other AI settings live in localStorage
 
 ### Export
 
