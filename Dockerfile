@@ -1,6 +1,7 @@
 # ── Stage 1: Install dependencies + build ─────────────────────────────────────
-FROM node:24-alpine AS builder
-RUN corepack enable && corepack prepare pnpm@10.30.0 --activate
+FROM node:26-alpine AS builder
+# Node >= 25 no longer bundles corepack: install the pinned pnpm (keep in sync with "packageManager") with npm.
+RUN npm install -g pnpm@10.30.0 && npm cache clean --force
 WORKDIR /app
 
 # Copy dependency manifests first (Docker layer cache: only re-installs when these change)
@@ -20,7 +21,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN NODE_OPTIONS=--max-old-space-size=4096 pnpm build
 
 # ── Stage 2: Production runner ────────────────────────────────────────────────
-FROM node:24-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
