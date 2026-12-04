@@ -1,6 +1,7 @@
 # ── Stage 1: Install dependencies + build ─────────────────────────────────────
 FROM node:26-alpine AS builder
-RUN corepack enable && corepack prepare pnpm@10.30.0 --activate
+# Node >= 25 no longer bundles corepack: install the pinned pnpm (keep in sync with "packageManager") with npm.
+RUN npm install -g pnpm@10.30.0 && npm cache clean --force
 WORKDIR /app
 
 # Copy dependency manifests first (Docker layer cache: only re-installs when these change)
