@@ -1,3 +1,10 @@
+## [3.1.2](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.1...v3.1.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **web:** pqbox context encoding for the stored AI key, format version 2 ([86a75de](https://github.com/maxgfr/db-schema-viewer/commit/86a75dedbbdc2d985b710aa5e226f738368f2d9e)), closes [#29](https://github.com/maxgfr/db-schema-viewer/issues/29)
+
 ## [3.1.1](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.0...v3.1.1) (2026-12-03)
 
 
