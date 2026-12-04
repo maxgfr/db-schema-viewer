@@ -11,7 +11,7 @@ import {
   type AISettings,
 } from "@/lib/storage/ai-settings";
 import { decrypt, encrypt, generateKey } from "pqbox";
-import { SECRET_FORMAT_VERSION, secretLabel } from "@/lib/storage/secret-store";
+import { ctx, LABELS, SECRET_FORMAT_VERSION, secretAad } from "@/lib/storage/secret-store";
 
 const testSettings: AISettings = {
   apiKey: "test-key-123",
@@ -75,7 +75,7 @@ async function writeRawSecret(id: "key" | "secret", value: Uint8Array): Promise<
 }
 
 const AAD = (where: "indexeddb" | "session") =>
-  secretLabel(where === "indexeddb" ? "indexeddb:db-schema-viewer-secrets" : "session:db-schema-viewer:ai-settings-key");
+  secretAad(where === "indexeddb" ? "indexeddb:db-schema-viewer-secrets" : "session:db-schema-viewer:ai-settings-key");
 
 function toBase64(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes));
@@ -84,6 +84,21 @@ function toBase64(bytes: Uint8Array): string {
 function fromBase64(text: string): Uint8Array {
   return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 }
+
+describe("pqbox conventions", () => {
+  it("ctx matches the integration guide's test vector", () => {
+    const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    expect(hex(ctx("demo/v1/record", new TextEncoder().encode("id-42")))).toBe(
+      "64656d6f2f76312f7265636f7264000000000569642d3432",
+    );
+  });
+
+  it("every label is <app>/v<N>/<purpose>, used once", () => {
+    const labels = Object.values(LABELS);
+    for (const label of labels) expect(label).toMatch(/^db-schema-viewer\/v\d+\/[a-z0-9-]+$/);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+});
 
 describe("ai-settings storage", () => {
   beforeEach(() => {
@@ -200,7 +215,10 @@ describe("ai-settings storage", () => {
     const { key, secret } = await readRawSecrets();
     const sealed = secret!.subarray(1);
     expect(new TextDecoder().decode(decrypt(key!, sealed, { aad: AAD("indexeddb") }))).toBe("test-key-123");
-    expect(new TextDecoder().decode(AAD("indexeddb"))).toBe("db-schema-viewer/v1/indexeddb:db-schema-viewer-secrets");
+    const where = new TextEncoder().encode("indexeddb:db-schema-viewer-secrets");
+    expect(Array.from(AAD("indexeddb"))).toEqual([
+      ...new TextEncoder().encode("db-schema-viewer/v2/ai-key"), 0, 0, 0, 0, where.length, ...where,
+    ]);
     // The same ciphertext, read as if it were kept for the tab, does not open.
     expect(() => decrypt(key!, sealed, { aad: AAD("session") })).toThrow();
   });
@@ -261,16 +279,16 @@ describe("ai-settings storage", () => {
     resetAISettingsCacheForTests();
     expect((await loadAISettings())?.apiKey).toBe("sk-other");
     // The same ciphertext without its version byte, or under an unknown version, is refused.
-    for (const stored of [sealed, new Uint8Array([2, ...sealed]), new Uint8Array([0, ...sealed])]) {
+    for (const stored of [sealed, new Uint8Array([1, ...sealed]), new Uint8Array([3, ...sealed])]) {
       await writeRawSecret("secret", stored);
       resetAISettingsCacheForTests();
       expect(await loadAISettings()).toBeNull();
     }
     // A label of another version does not open either.
-    const v2 = encrypt(key!, new TextEncoder().encode("sk-other"), {
-      aad: secretLabel("indexeddb:db-schema-viewer-secrets", 2),
+    const other = encrypt(key!, new TextEncoder().encode("sk-other"), {
+      aad: ctx("db-schema-viewer/v3/ai-key", new TextEncoder().encode("indexeddb:db-schema-viewer-secrets")),
     });
-    await writeRawSecret("secret", new Uint8Array([SECRET_FORMAT_VERSION, ...v2]));
+    await writeRawSecret("secret", new Uint8Array([SECRET_FORMAT_VERSION, ...other]));
     resetAISettingsCacheForTests();
     expect(await loadAISettings()).toBeNull();
   });

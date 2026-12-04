@@ -10,11 +10,12 @@ import type * as Pqbox from "pqbox";
  *   reload and is unreadable once the tab is closed (the key alone opens
  *   nothing).
  *
- * Stored format: a version byte, then the pqbox ciphertext. The additional data
- * is the label `db-schema-viewer/v<version>/<purpose>`, where the purpose says
- * where the ciphertext is kept, so one moved elsewhere does not open. An unknown
- * version, or a missing, altered or undecryptable secret, reads as "" (the user
- * is asked for it again).
+ * Stored format, version 2: `0x02 ‖ pqbox ciphertext`, whose additional data
+ * is `ctx("db-schema-viewer/v2/ai-key", where)` (pqbox's context encoding),
+ * `where` naming the store it is kept in (`indexeddb:<db>` or
+ * `session:<key>`), so a ciphertext moved elsewhere does not open. Any other
+ * version, or a missing, altered or undecryptable secret, reads as "" (the
+ * user is asked for it again).
  *
  * What it does not protect against: anything that can read this browser
  * profile's storage, or run script on this origin (an XSS, or another project
@@ -32,12 +33,36 @@ const STORE = "kv";
 const KEY_ID = "key";
 const SECRET_ID = "secret";
 const KEY_BYTES = 32;
-/** Version of the stored format: its first byte, and part of the label. Others are refused. */
-export const SECRET_FORMAT_VERSION = 1;
+/** Version of the stored format: its first byte. Any other version is refused. */
+export const SECRET_FORMAT_VERSION = 2;
 
-/** The additional data of a ciphertext: `db-schema-viewer/v<version>/<purpose>`. */
-export function secretLabel(purpose: string, version = SECRET_FORMAT_VERSION): Uint8Array {
-  return new TextEncoder().encode(`db-schema-viewer/v${version}/${purpose}`);
+/** Every label the app gives pqbox: `<app>/v<N>/<purpose>`, one purpose each. */
+export const LABELS = Object.freeze({
+  /** Additional data of the stored AI key (field: where it is kept). Format version 2. */
+  aiKey: "db-schema-viewer/v2/ai-key",
+});
+
+/**
+ * `ctx(label, field_1, …) = UTF-8(label) ‖ 0x00 ‖ for each field: u32_be(len) ‖ field`, the
+ * context encoding of pqbox's integration guide.
+ */
+export function ctx(label: string, ...fields: Uint8Array[]): Uint8Array {
+  const head = new TextEncoder().encode(label);
+  const out = new Uint8Array(head.length + 1 + fields.reduce((n, f) => n + 4 + f.length, 0));
+  out.set(head, 0);
+  let i = head.length + 1; // out[head.length] is the 0x00 separator
+  const view = new DataView(out.buffer);
+  for (const f of fields) {
+    view.setUint32(i, f.length); // big-endian
+    out.set(f, i + 4);
+    i += 4 + f.length;
+  }
+  return out;
+}
+
+/** The additional data of a stored AI key kept at `where`. */
+export function secretAad(where: string): Uint8Array {
+  return ctx(LABELS.aiKey, new TextEncoder().encode(where));
 }
 
 let pqboxModule: Promise<typeof Pqbox> | null = null;
@@ -173,8 +198,8 @@ function deleteDatabase(name: string): Promise<void> {
 
 export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): SecretStore {
   const encoder = new TextEncoder();
-  /** The purpose names the store and where the ciphertext is kept. */
-  const purpose = (remembered: boolean) => (remembered ? `indexeddb:${dbName}` : `session:${sessionKey}`);
+  /** Where a ciphertext is kept: the AAD's field. */
+  const where = (remembered: boolean) => (remembered ? `indexeddb:${dbName}` : `session:${sessionKey}`);
 
   /** The stored key, created (by pqbox) in the same transaction when there is none. */
   async function keyFor(create: boolean): Promise<Uint8Array | null> {
@@ -218,8 +243,11 @@ export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): S
         const key = await keyFor(false);
         if (!key) return "";
         const { decrypt } = await loadPqbox();
-        const plain = decrypt(key, stored.subarray(1), { aad: secretLabel(purpose(remembered)) });
-        return new TextDecoder("utf-8", { fatal: true }).decode(plain);
+        const plain = decrypt(key, stored.subarray(1), { aad: secretAad(where(remembered)) });
+        key.fill(0);
+        const secret = new TextDecoder("utf-8", { fatal: true }).decode(plain);
+        plain.fill(0);
+        return secret;
       } catch {
         // Missing, altered or encrypted under another key: ask for the secret again.
         return "";
@@ -235,7 +263,10 @@ export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): S
         const key = await keyFor(true);
         if (!key) return false;
         const { encrypt } = await loadPqbox();
-        const sealed = encrypt(key, encoder.encode(secret), { aad: secretLabel(purpose(remembered)) });
+        const plain = encoder.encode(secret);
+        const sealed = encrypt(key, plain, { aad: secretAad(where(remembered)) });
+        key.fill(0);
+        plain.fill(0);
         const ciphertext = new Uint8Array(1 + sealed.length);
         ciphertext[0] = SECRET_FORMAT_VERSION;
         ciphertext.set(sealed, 1);

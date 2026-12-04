@@ -144,6 +144,25 @@ Weighted pattern matching detects the database type from SQL syntax:
 
 See [the verification report](docs/quality/validation.md) for coverage, reproducible measurements and remaining limitations.
 
+## Cryptography
+
+Every cryptographic operation of the app goes through [pqbox](https://github.com/maxgfr/pqbox)
+(npm `pqbox`), following its
+[integration guide](https://github.com/maxgfr/pqbox/blob/main/docs/INTEGRATION.md):
+
+- **The stored AI key** (`src/lib/storage/secret-store.ts`): XChaCha20-Poly1305 under a random
+  256-bit key from pqbox, kept in IndexedDB. Format version 2: `0x02 ‖ pqbox ciphertext`, with
+  the additional data `ctx("db-schema-viewer/v2/ai-key", where)`, `where` being the store the
+  ciphertext is kept in; any other version is refused. pqbox's WebAssembly loads only when the AI
+  settings are used; the CSP allows `'wasm-unsafe-eval'` for it (JavaScript `eval` stays blocked).
+
+What stays outside pqbox:
+
+- **TLS** to the AI providers and the model catalog: the browser's.
+- **Provider authentication**: API keys sent as each provider's API requires.
+- Not cryptographic: share links are compressed with lz-string, not encrypted (whoever has a link
+  can read the diagram); table and field ids come from `crypto.randomUUID()`.
+
 ## Tech Stack
 
 | Category | Technology |

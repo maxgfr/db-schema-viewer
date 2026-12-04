@@ -63,8 +63,8 @@ importers:
         specifier: ^16.4.3
         version: 16.4.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.0)(@playwright/test@1.63.0)(@types/node@24.12.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       pqbox:
-        specifier: ^1.0.0
-        version: 1.0.0
+        specifier: ^1.2.0
+        version: 1.2.0
       react:
         specifier: ^19.2.1
         version: 19.2.4
@@ -3906,8 +3906,8 @@ packages:
     resolution: {integrity: sha512-LJlKCCAUFKOuZxipUdYw1NzIITEsPcgyOG9LkvRJvuKj/bRzbuRY0ARXvL0pWGpsZvn8jku+LMep2eU0seHp8g==}
     engines: {node: ^10 || ^12 || >=14}
 
-  pqbox@1.0.0:
-    resolution: {integrity: sha512-yi1m994qSBNbCzeWIxOcxwsg2ZVBI0HV7GD5LKNU8P0L8U0SkwQaZpWL86bwcKZAFaQnZMUocFI2eARrk86jrA==}
+  pqbox@1.2.0:
+    resolution: {integrity: sha512-6iyJc+HYpmoKGi4nbKcas1NxUQhY1/0C97LeQ3eDKEV0VNum72LVPlO3UQatoukENL0+jATnADYJaQa4nnwdEg==}
     engines: {node: '>=20'}
 
   prelude-ls@1.2.1:
@@ -8367,7 +8367,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  pqbox@1.0.0: {}
+  pqbox@1.2.0: {}
 
   prelude-ls@1.2.1: {}
 
