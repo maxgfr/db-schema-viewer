@@ -51,8 +51,8 @@ importers:
         specifier: ^4.2.1
         version: 4.2.1
       llm-connect:
-        specifier: ^1.1.0
-        version: 1.1.0(@ai-sdk/anthropic@3.0.133(zod@4.6.7))(@ai-sdk/google@3.0.135(zod@4.6.7))(@ai-sdk/mistral@3.0.74(zod@4.6.7))(@ai-sdk/openai-compatible@2.0.85(zod@4.6.7))(@ai-sdk/openai@3.0.130(zod@4.6.7))(ai@6.0.309(zod@4.6.7))(react@19.2.4)
+        specifier: ^3.0.5
+        version: 3.0.5(@ai-sdk/anthropic@3.0.133(zod@4.6.7))(@ai-sdk/google@3.0.135(zod@4.6.7))(@ai-sdk/mistral@3.0.74(zod@4.6.7))(@ai-sdk/openai-compatible@2.0.85(zod@4.6.7))(@ai-sdk/openai@3.0.130(zod@4.6.7))(ai@6.0.309(zod@4.6.7))(react@19.2.4)
       lucide-react:
         specifier: ^0.556.0
         version: 0.556.0(react@19.2.4)
@@ -63,8 +63,8 @@ importers:
         specifier: ^16.4.6
         version: 16.4.6(@babel/core@7.29.7)(@opentelemetry/api@1.9.0)(@playwright/test@1.63.0)(@types/node@24.12.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       pqbox:
-        specifier: ^1.2.0
-        version: 1.2.0
+        specifier: ^1.2.1
+        version: 1.2.1
       react:
         specifier: ^19.2.1
         version: 19.2.4
@@ -202,8 +202,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.309(zod@4.6.7)
       llm-connect:
-        specifier: ^1.1.0
-        version: 1.1.0(@ai-sdk/anthropic@3.0.133(zod@4.6.7))(@ai-sdk/google@3.0.135(zod@4.6.7))(@ai-sdk/mistral@3.0.74(zod@4.6.7))(@ai-sdk/openai-compatible@2.0.85(zod@4.6.7))(@ai-sdk/openai@3.0.130(zod@4.6.7))(ai@6.0.309(zod@4.6.7))(react@19.2.4)
+        specifier: ^3.0.5
+        version: 3.0.5(@ai-sdk/anthropic@3.0.133(zod@4.6.7))(@ai-sdk/google@3.0.135(zod@4.6.7))(@ai-sdk/mistral@3.0.74(zod@4.6.7))(@ai-sdk/openai-compatible@2.0.85(zod@4.6.7))(@ai-sdk/openai@3.0.130(zod@4.6.7))(ai@6.0.309(zod@4.6.7))(react@19.2.4)
       lz-string:
         specifier: ^1.5.0
         version: 1.5.0
@@ -2246,6 +2246,10 @@ packages:
     resolution: {integrity: sha512-z67u4ZhzCL/Tydu1lJARtEZYWbWaN7oYLHbsuzocr6y4N6WZAagG3RQ4FW61V1/0+jImpj293XfrcYnd1qxtPg==}
     engines: {node: '>=22.12.0'}
 
+  commander@15.1.0:
+    resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
+    engines: {node: '>=22.12.0'}
+
   commander@4.1.1:
     resolution: {integrity: sha512-NOKm8xhkzAjzFx8B2v5OAHT+u5pRQc2UCa2Vq9jYL/31o2wi9mxBA7LIFs3sV5VSC49z6pEhfbMULvShKj26WA==}
     engines: {node: '>= 6'}
@@ -3234,18 +3238,32 @@ packages:
   lines-and-columns@1.2.4:
     resolution: {integrity: sha512-7ylylesZQ/PV29jhEDl3Ufjo6ZX7gCqJr5F7PKrqc93v7fzSymt1BpwEU8nAUXs8qzzvqhbjhK5QZg6Mt/HkBg==}
 
-  llm-connect@1.1.0:
-    resolution: {integrity: sha512-jISnBDaGbqMPi87O8B+Dp/+neC/s0b/JcL7QeQbnmYdTCK6WjYJSIzrb3OdCpFXW3IQUpaBrR+T1HQDeGgoVBQ==}
+  llm-connect@3.0.5:
+    resolution: {integrity: sha512-y9zeH/peuyXeK5YjUFSqNasZ7/8fsay/qwJj9NlvfbhmdTxpbsYRUl7hNIdPgScTGb1e4oGVrbDXWfIc/GIFzw==}
     peerDependencies:
-      '@ai-sdk/anthropic': ^3.0.0
-      '@ai-sdk/google': ^3.0.0
-      '@ai-sdk/mistral': ^3.0.0
-      '@ai-sdk/openai': ^3.0.0
-      '@ai-sdk/openai-compatible': ^2.0.0
-      ai: ^6.0.0
+      '@ai-sdk/anthropic': ^4.0.0
+      '@ai-sdk/elevenlabs': ^3.0.0
+      '@ai-sdk/fal': ^3.0.0
+      '@ai-sdk/gateway': ^4.0.0
+      '@ai-sdk/google': ^4.0.0
+      '@ai-sdk/mistral': ^4.0.0
+      '@ai-sdk/openai': ^4.0.0
+      '@ai-sdk/openai-compatible': ^3.0.0
+      '@ai-sdk/replicate': ^3.0.0
+      '@ai-sdk/xai': ^5.0.0
+      '@huggingface/transformers': ^4.0.0
+      ai: ^7.0.0
+      onnxruntime-web: '>=1.22.0'
       react: '>=18'
+      webslm: '>=0.1.0 <1.0.0'
     peerDependenciesMeta:
       '@ai-sdk/anthropic':
+        optional: true
+      '@ai-sdk/elevenlabs':
+        optional: true
+      '@ai-sdk/fal':
+        optional: true
+      '@ai-sdk/gateway':
         optional: true
       '@ai-sdk/google':
         optional: true
@@ -3255,13 +3273,28 @@ packages:
         optional: true
       '@ai-sdk/openai-compatible':
         optional: true
+      '@ai-sdk/replicate':
+        optional: true
+      '@ai-sdk/xai':
+        optional: true
+      '@huggingface/transformers':
+        optional: true
       ai:
         optional: true
+      onnxruntime-web:
+        optional: true
       react:
+        optional: true
+      webslm:
         optional: true
 
   llm-models@1.10.0:
     resolution: {integrity: sha512-xzgdqNrpuKZ/wQ7QNTUEKvoHHod2mVtAtMNN22nBCRqGDg6ajJboFhgXVf/xIFOZF7uZZg3Qws77hWrAlxG/ww==}
+    engines: {node: '>=22.12.0'}
+    hasBin: true
+
+  llm-models@1.16.5:
+    resolution: {integrity: sha512-Qf5jz5zhEZveSTY7ydh5ijVo7ULeZYa2bEcaIul2YRNo29eGFAPNUBVejxbYAShPkiZnHGgFchdz18DNK+wqNg==}
     engines: {node: '>=22.12.0'}
     hasBin: true
 
@@ -3923,8 +3956,8 @@ packages:
     resolution: {integrity: sha512-LJlKCCAUFKOuZxipUdYw1NzIITEsPcgyOG9LkvRJvuKj/bRzbuRY0ARXvL0pWGpsZvn8jku+LMep2eU0seHp8g==}
     engines: {node: ^10 || ^12 || >=14}
 
-  pqbox@1.2.0:
-    resolution: {integrity: sha512-6iyJc+HYpmoKGi4nbKcas1NxUQhY1/0C97LeQ3eDKEV0VNum72LVPlO3UQatoukENL0+jATnADYJaQa4nnwdEg==}
+  pqbox@1.2.1:
+    resolution: {integrity: sha512-QoFtmDOL+aheeJvzvRQk8GGzrSyb2tYGH7xFvJLn+dBHYLT1z8cwAHsPKs+FHSNfb19TxTCDJl1tVFUAEdheMg==}
     engines: {node: '>=20'}
 
   prelude-ls@1.2.1:
@@ -6643,6 +6676,8 @@ snapshots:
 
   commander@15.0.0: {}
 
+  commander@15.1.0: {}
+
   commander@4.1.1: {}
 
   compare-func@2.0.0:
@@ -7625,9 +7660,10 @@ snapshots:
 
   lines-and-columns@1.2.4: {}
 
-  llm-connect@1.1.0(@ai-sdk/anthropic@3.0.133(zod@4.6.7))(@ai-sdk/google@3.0.135(zod@4.6.7))(@ai-sdk/mistral@3.0.74(zod@4.6.7))(@ai-sdk/openai-compatible@2.0.85(zod@4.6.7))(@ai-sdk/openai@3.0.130(zod@4.6.7))(ai@6.0.309(zod@4.6.7))(react@19.2.4):
+  llm-connect@3.0.5(@ai-sdk/anthropic@3.0.133(zod@4.6.7))(@ai-sdk/google@3.0.135(zod@4.6.7))(@ai-sdk/mistral@3.0.74(zod@4.6.7))(@ai-sdk/openai-compatible@2.0.85(zod@4.6.7))(@ai-sdk/openai@3.0.130(zod@4.6.7))(ai@6.0.309(zod@4.6.7))(react@19.2.4):
     dependencies:
-      llm-models: 1.10.0
+      llm-models: 1.16.5
+      pqbox: 1.2.1
     optionalDependencies:
       '@ai-sdk/anthropic': 3.0.133(zod@4.6.7)
       '@ai-sdk/google': 3.0.135(zod@4.6.7)
@@ -7644,6 +7680,15 @@ snapshots:
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.1(zod@4.6.7)
       commander: 15.0.0
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - supports-color
+
+  llm-models@1.16.5:
+    dependencies:
+      '@modelcontextprotocol/sdk': 1.32.1(zod@4.6.7)
+      commander: 15.1.0
       zod: 4.6.7
     transitivePeerDependencies:
       - '@cfworker/json-schema'
@@ -8403,7 +8448,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  pqbox@1.2.0: {}
+  pqbox@1.2.1: {}
 
   prelude-ls@1.2.1: {}
 
