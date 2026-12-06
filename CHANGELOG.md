@@ -1,3 +1,10 @@
+## [3.1.4](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.3...v3.1.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** pin PQBox policy at its merged main commit ([37d467b](https://github.com/maxgfr/db-schema-viewer/commit/37d467b25cb00c5d5dc636a16c241d59f6f7dfeb))
+
 ## [3.1.3](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.2...v3.1.3) (2026-12-06)
 
 
