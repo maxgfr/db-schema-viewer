@@ -1,3 +1,11 @@
+## [3.1.3](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.2...v3.1.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** validate updated PQBox integration ([b12bf05](https://github.com/maxgfr/db-schema-viewer/commit/b12bf05e5c0fad42fcc7c5bab2c423def65f7cdf))
+* **security:** align application cryptography with pqbox ([a59d27d](https://github.com/maxgfr/db-schema-viewer/commit/a59d27d57c983d33c6df8b614788dd0c7ddf1985))
+
 ## [3.1.2](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.1...v3.1.2) (2026-12-04)
 
 
