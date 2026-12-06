@@ -11,6 +11,9 @@ const config = {
     unoptimized: true,
   },
   trailingSlash: true,
+  turbopack: {
+    resolveAlias: { "webslm/ai-sdk": "./src/lib/webslm-unavailable.ts" },
+  },
   // A static export cannot send headers: layout.tsx carries the CSP in a <meta> tag.
   headers: standalone ? async () => [
     {
