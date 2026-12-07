@@ -1,3 +1,10 @@
+## [3.1.5](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.4...v3.1.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* update shared crypto and LLM dependencies ([aefafaf](https://github.com/maxgfr/db-schema-viewer/commit/aefafaf1bacb74d974bba884dd6045ae80dfa636))
+
 ## [3.1.4](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.3...v3.1.4) (2026-12-06)
 
 
