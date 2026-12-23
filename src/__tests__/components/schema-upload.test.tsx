@@ -41,6 +41,20 @@ describe("SchemaUpload", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("keeps a pasted schema when the backdrop is clicked", () => {
+    const onClose = vi.fn();
+    render(<I18nProvider><SchemaUpload onClose={onClose} onSQLParsed={vi.fn()} /></I18nProvider>);
+    fireEvent.click(screen.getByRole("button", { name: /Auto-Detect/ }));
+    const backdrop = document.querySelector(".backdrop-blur-sm")!;
+    const field = screen.getByRole("textbox");
+    fireEvent.change(field, { target: { value: "CREATE TABLE a (id INT);" } });
+    fireEvent.click(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("returns focus to the opener when closed with the close button", () => {
     const opener = openDialog();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

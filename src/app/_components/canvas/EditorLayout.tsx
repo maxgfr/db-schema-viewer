@@ -54,6 +54,8 @@ import { shuffleLayout } from "db-schema-toolkit";
 import { useTranslation } from "@/lib/i18n/context";
 import { LanguageToggle } from "../I18nWrapper";
 
+const UNDO_TOAST = "editor-undo";
+
 interface EditorLayoutProps {
   project: Project;
   onProjectChange: (update: Partial<Project> | ((project: Project) => Partial<Project>)) => void;
@@ -150,10 +152,26 @@ export function EditorLayout({ project, onProjectChange, onProjectOpened, saveSt
     setZoomTarget({ id: tableId, key: zoomCounter.current });
   }, []);
 
+  const handleTablePositionsUpdate = useCallback((positions: Array<{ id: string; x: number; y: number }>) => {
+    const index = new Map(positions.map((position) => [position.id, position]));
+    onProjectChange((current) => ({ diagram: { ...current.diagram, tables: current.diagram.tables.map((table) => {
+      const position = index.get(table.id);
+      return position ? { ...table, x: position.x, y: position.y } : table;
+    }) } }));
+  }, [onProjectChange]);
+
+  // Autosave keeps a change within a second: offer the way back with it.
+  const offerUndo = useCallback((message: string, undo: () => void) => {
+    toast(message, { id: UNDO_TOAST, duration: 10_000, action: { label: t("common.undo"), onClick: undo } });
+  }, [t]);
+  // An undo left on screen must not reach the next project.
+  useEffect(() => () => { toast.dismiss(UNDO_TOAST); }, []);
+
   const handleShuffle = useCallback(() => {
-    const shuffled = shuffleLayout(diagram.tables);
-    onDiagramUpdate({ ...diagram, tables: shuffled });
-  }, [diagram, onDiagramUpdate]);
+    const before = diagram.tables.map(({ id, x, y }) => ({ id, x, y }));
+    onDiagramUpdate({ ...diagram, tables: shuffleLayout(diagram.tables) });
+    offerUndo(t("editor.layoutShuffled"), () => handleTablePositionsUpdate(before));
+  }, [diagram, onDiagramUpdate, offerUndo, handleTablePositionsUpdate, t]);
 
   const handleAddAnnotation = useCallback(() => {
     annotationCounter.current++;
@@ -170,8 +188,15 @@ export function EditorLayout({ project, onProjectChange, onProjectOpened, saveSt
   }, [setAnnotations]);
 
   const handleAnnotationDelete = useCallback((id: string) => {
-    setAnnotations((prev) => prev.filter((a) => a.id !== id));
-  }, [setAnnotations]);
+    const deleted: Annotation[] = [];
+    setAnnotations((prev) => {
+      deleted.push(...prev.filter((a) => a.id === id));
+      return prev.filter((a) => a.id !== id);
+    });
+    if (deleted.some((note) => note.text.trim())) {
+      offerUndo(t("editor.noteDeleted"), () => setAnnotations((prev) => [...prev.filter((a) => a.id !== id), ...deleted]));
+    }
+  }, [setAnnotations, offerUndo, t]);
 
   const closeAll = useCallback(() => {
     setShowUpload(false);
@@ -210,14 +235,6 @@ export function EditorLayout({ project, onProjectChange, onProjectOpened, saveSt
   );
 
   useKeyboardShortcuts(shortcutHandlers);
-
-  const handleTablePositionsUpdate = useCallback((positions: Array<{ id: string; x: number; y: number }>) => {
-    const index = new Map(positions.map((position) => [position.id, position]));
-    onProjectChange((current) => ({ diagram: { ...current.diagram, tables: current.diagram.tables.map((table) => {
-      const position = index.get(table.id);
-      return position ? { ...table, x: position.x, y: position.y } : table;
-    }) } }));
-  }, [onProjectChange]);
 
   const handleNewSQL = useCallback(async (sql: string, fileName?: string, signal?: AbortSignal) => {
     const next = await parseSchemaInput(sql, fileName, signal);

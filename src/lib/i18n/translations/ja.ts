@@ -28,6 +28,7 @@ export const ja: Record<string, string> = {
 
   "common.failedToReadFile": "ファイルの読み取りに失敗しました",
   "common.copiedToClipboard": "クリップボードにコピーしました",
+  "common.undo": "元に戻す",
   "common.failedToParseSchema": "スキーマの解析に失敗しました",
   "common.unknownError": "不明なエラー",
   "common.copyToClipboard": "クリップボードにコピー",
@@ -113,6 +114,8 @@ export const ja: Record<string, string> = {
   "editor.toggleNotation": "ERD表記法を切替",
   "editor.coloredEdges": "マルチカラーリレーションを切替",
   "editor.shuffleLayout": "レイアウトをシャッフル",
+  "editor.layoutShuffled": "レイアウトをシャッフルしました",
+  "editor.noteDeleted": "メモを削除しました",
   "common.loadedTables": "{tables}テーブル、{rels}リレーションを読み込みました",
 
   "tableNode.view": "ビュー",

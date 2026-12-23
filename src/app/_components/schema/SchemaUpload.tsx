@@ -215,7 +215,8 @@ export function SchemaUpload({ onClose, onSQLParsed }: SchemaUploadProps) {
     <>
       <div
         className="fixed inset-0 z-50 bg-gray-950/90 backdrop-blur-sm"
-        onClick={onClose}
+        // A click beside the dialog must not drop a pasted schema.
+        onClick={() => { if (!pasteContent.trim()) onClose(); }}
       />
       <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
         <div

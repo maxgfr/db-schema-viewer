@@ -28,6 +28,7 @@ export const ru: Record<string, string> = {
 
   "common.failedToReadFile": "Не удалось прочитать файл",
   "common.copiedToClipboard": "Скопировано в буфер обмена",
+  "common.undo": "Отменить",
   "common.failedToParseSchema": "Не удалось разобрать схему",
   "common.unknownError": "Неизвестная ошибка",
   "common.copyToClipboard": "Скопировать в буфер обмена",
@@ -113,6 +114,8 @@ export const ru: Record<string, string> = {
   "editor.toggleNotation": "Переключить нотацию ERD",
   "editor.coloredEdges": "Переключить многоцветные связи",
   "editor.shuffleLayout": "Перемешать макет",
+  "editor.layoutShuffled": "Макет перемешан",
+  "editor.noteDeleted": "Заметка удалена",
   "common.loadedTables": "Загружено таблиц: {tables}, связей: {rels}",
 
   "tableNode.view": "ПРЕДСТАВЛЕНИЕ",

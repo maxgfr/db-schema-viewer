@@ -95,6 +95,15 @@ export function AIPanel({ diagram, onClose, visible = true }: AIPanelProps) {
   const streamingTextRef = useRef("");
   useEffect(() => () => abortControllerRef.current?.abort(), []);
 
+  // Answers live in memory only: ask before a reload or a closed tab drops them.
+  const hasAnswers = messages.length > 0 || challengeResult !== null || isLoading;
+  useEffect(() => {
+    if (!hasAnswers) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasAnswers]);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streamingText]);

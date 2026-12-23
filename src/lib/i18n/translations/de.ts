@@ -28,6 +28,7 @@ export const de: Record<string, string> = {
 
   "common.failedToReadFile": "Datei konnte nicht gelesen werden",
   "common.copiedToClipboard": "In die Zwischenablage kopiert",
+  "common.undo": "Rückgängig",
   "common.failedToParseSchema": "Schema konnte nicht geparst werden",
   "common.unknownError": "Unbekannter Fehler",
   "common.copyToClipboard": "In die Zwischenablage kopieren",
@@ -113,6 +114,8 @@ export const de: Record<string, string> = {
   "editor.toggleNotation": "ERD-Notation umschalten",
   "editor.coloredEdges": "Mehrfarbige Beziehungen umschalten",
   "editor.shuffleLayout": "Layout mischen",
+  "editor.layoutShuffled": "Layout gemischt",
+  "editor.noteDeleted": "Notiz gelöscht",
   "common.loadedTables": "{tables} Tabellen, {rels} Beziehungen geladen",
 
   "tableNode.view": "VIEW",

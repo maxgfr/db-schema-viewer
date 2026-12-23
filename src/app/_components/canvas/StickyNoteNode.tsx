@@ -39,14 +39,14 @@ function StickyNoteNodeComponent({ id, data }: NodeProps) {
     <div
       className={`group relative min-w-[140px] max-w-[220px] rounded-lg border-2 ${colorClasses} p-3 shadow-lg`}
     >
-      {/* Top bar: color dots + delete */}
-      <div className="absolute -top-2 right-0 left-0 flex items-center justify-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+      {/* Top bar: color dots + delete. A touch screen has no hover: always shown there, and larger. */}
+      <div className="absolute -top-2 right-0 left-0 flex items-center justify-center gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:-top-4 pointer-coarse:opacity-100">
         {showColors && NOTE_COLORS.map((c) => (
           <button
             key={c.id}
             type="button"
             onClick={() => { onColorChange?.(id, c.id); setShowColors(false); }}
-            className={`h-4 w-4 rounded-full border border-white/50 shadow-sm ${c.dot} hover:scale-125 transition-transform`}
+            className={`h-4 w-4 pointer-coarse:h-6 pointer-coarse:w-6 rounded-full border border-white/50 shadow-sm ${c.dot} hover:scale-125 transition-transform`}
             title={t("stickyNote.color", { number: Number(c.id) + 1 })}
             aria-label={t("stickyNote.color", { number: Number(c.id) + 1 })}
           />
@@ -55,7 +55,7 @@ function StickyNoteNodeComponent({ id, data }: NodeProps) {
           <button
             type="button"
             onClick={() => setShowColors(true)}
-            className={`h-4 w-4 rounded-full border border-white/50 shadow-sm ${NOTE_COLORS[parseInt(color) % NOTE_COLORS.length]?.dot ?? "bg-yellow-400"}`}
+            className={`h-4 w-4 pointer-coarse:h-6 pointer-coarse:w-6 rounded-full border border-white/50 shadow-sm ${NOTE_COLORS[parseInt(color) % NOTE_COLORS.length]?.dot ?? "bg-yellow-400"}`}
             title={t("stickyNote.changeColor")}
             aria-label={t("stickyNote.changeColor")}
           />
@@ -67,7 +67,7 @@ function StickyNoteNodeComponent({ id, data }: NodeProps) {
           title={t("stickyNote.delete")}
           aria-label={t("stickyNote.delete")}
         >
-          <X className="h-3 w-3 text-muted-foreground" />
+          <X className="h-3 w-3 pointer-coarse:h-5 pointer-coarse:w-5 text-muted-foreground" />
         </button>
       </div>
 

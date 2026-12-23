@@ -175,3 +175,50 @@ test("data worker keeps working once the service worker controls the page", asyn
   await page.locator('input[type="file"]').setInputFiles({ name: "dump.sql", mimeType: "text/plain", buffer: Buffer.from(dump) });
   await expect(page.getByText("30 rows", { exact: true })).toBeVisible();
 });
+
+const tablePositions = (page: Page) => page.locator(".react-flow__node-table").evaluateAll((nodes) =>
+  Object.fromEntries(nodes.map((node) => [node.getAttribute("data-id"), (node as HTMLElement).style.transform])));
+
+test("a shuffled layout and a deleted note can be taken back", async ({ page }) => {
+  await start(page);
+  const arranged = await tablePositions(page);
+  await page.getByRole("button", { name: "Shuffle layout" }).click();
+  await expect.poll(() => tablePositions(page)).not.toEqual(arranged);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => tablePositions(page)).toEqual(arranged);
+
+  await page.getByRole("button", { name: "Add a sticky note to the canvas" }).click();
+  const note = page.locator(".react-flow__node-stickyNote");
+  await note.getByTitle("Double-click to edit").dblclick();
+  await note.locator("textarea").fill("Ask about orders");
+  await page.keyboard.press("Escape");
+  await note.hover();
+  await note.getByRole("button", { name: "Delete note" }).click();
+  await expect(note).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(note).toContainText("Ask about orders");
+  await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
+  await page.reload();
+  await expect(note).toContainText("Ask about orders");
+  expect(await tablePositions(page)).toEqual(arranged);
+});
+
+test("fields are large enough not to zoom the page of a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await start(page);
+  const sizes = await page.locator("input:visible, select:visible").evaluateAll((fields) =>
+    fields.map((field) => parseFloat(getComputedStyle(field).fontSize)));
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(16);
+});
+
+test.describe("on a touch screen", () => {
+  test.skip(({ browserName }) => browserName !== "chromium", "only Chromium emulates a coarse pointer");
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });
+  test("the controls of a note are visible and large enough", async ({ page }) => {
+    await start(page);
+    await page.getByRole("button", { name: "Add a sticky note to the canvas" }).tap();
+    const remove = page.locator(".react-flow__node-stickyNote").getByRole("button", { name: "Delete note" });
+    await expect(remove.locator("xpath=..")).toHaveCSS("opacity", "1");
+    expect(await remove.evaluate((button: HTMLElement) => Math.min(button.offsetWidth, button.offsetHeight))).toBeGreaterThanOrEqual(24);
+  });
+});

@@ -28,6 +28,7 @@ export const zh: Record<string, string> = {
 
   "common.failedToReadFile": "读取文件失败",
   "common.copiedToClipboard": "已复制到剪贴板",
+  "common.undo": "撤销",
   "common.failedToParseSchema": "解析架构失败",
   "common.unknownError": "未知错误",
   "common.copyToClipboard": "复制到剪贴板",
@@ -113,6 +114,8 @@ export const zh: Record<string, string> = {
   "editor.toggleNotation": "切换 ERD 记法",
   "editor.coloredEdges": "切换多色关系线",
   "editor.shuffleLayout": "重新排列布局",
+  "editor.layoutShuffled": "布局已重新排列",
+  "editor.noteDeleted": "便签已删除",
   "common.loadedTables": "已加载 {tables} 个表，{rels} 个关系",
 
   "tableNode.view": "视图",
