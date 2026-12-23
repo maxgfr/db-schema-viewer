@@ -360,10 +360,12 @@ model Post {
     expect(post.fields.find((f) => f.name === "ownerId")?.references).toEqual({
       table: "User",
       field: "id",
+      onDelete: "CASCADE",
     });
     expect(post.fields.find((f) => f.name === "editorMail")?.references).toEqual({
       table: "User",
       field: "email",
+      onUpdate: "NO ACTION",
     });
     expect(post.fields.find((f) => f.name === "owner")).toBeUndefined();
     expect(post.fields.find((f) => f.name === "editor")).toBeUndefined();

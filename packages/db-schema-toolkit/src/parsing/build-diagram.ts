@@ -7,7 +7,10 @@ import type {
   DBRelationship,
 } from "../domain";
 import { generateId, getTableColor } from "../utils";
-import type { ParsedTable, ParsedRelationship } from "./types";
+import type { ParsedTable, ParsedRelationship, ReferentialActions } from "./types";
+
+const actionsOf = ({ onDelete, onUpdate }: ReferentialActions): ReferentialActions =>
+  ({ ...(onDelete && { onDelete }), ...(onUpdate && { onUpdate }) });
 
 /**
  * Convert parser-agnostic intermediate tables + relationships into a Diagram.
@@ -37,7 +40,7 @@ export function buildDiagram(
       comment: col.comment,
       isForeignKey: !!col.references,
       references: col.references
-        ? { table: col.references.table, field: col.references.column }
+        ? { table: col.references.table, field: col.references.column, ...actionsOf(col.references) }
         : undefined,
     }));
 
@@ -137,7 +140,11 @@ function resolveRelationships(
             ? targetTable.name
             : `${targetTable.schema}.${targetTable.name}`,
         field: targetField.name,
+        ...actionsOf(rel),
       };
+    } else if (sourceField.references && lookup(sourceField.references.table, sourceTable.schema) === targetTable) {
+      // The same foreign key, stated twice: an ORM may give its actions on either side
+      sourceField.references = { ...actionsOf(rel), ...sourceField.references };
     }
 
     addRel(sourceTable, sourceField, targetTable, targetField, rel.cardinality);

@@ -34,6 +34,10 @@ export const Cardinality = z.enum([
 ]);
 export type Cardinality = z.infer<typeof Cardinality>;
 
+/** What a foreign key does when the row it points to is deleted, or its key changes. */
+export const ReferentialAction = z.enum(["CASCADE", "SET NULL", "SET DEFAULT", "RESTRICT", "NO ACTION"]);
+export type ReferentialAction = z.infer<typeof ReferentialAction>;
+
 export const DBField = z.object({
   id: z.string(),
   name: z.string(),
@@ -51,6 +55,9 @@ export const DBField = z.object({
     .object({
       table: z.string(),
       field: z.string(),
+      /** Absent when the schema states none. */
+      onDelete: ReferentialAction.optional(),
+      onUpdate: ReferentialAction.optional(),
     })
     .optional(),
 });

@@ -3,6 +3,7 @@ export {
   DatabaseType,
   DATABASE_TYPE_LABELS,
   Cardinality,
+  ReferentialAction,
   DBField,
   DBIndex,
   DBTable,

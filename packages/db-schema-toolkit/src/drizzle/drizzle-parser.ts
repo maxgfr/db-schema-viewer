@@ -1,6 +1,7 @@
 import type { Diagram, DatabaseType } from "../domain";
-import type { ParsedColumn, ParsedRelationship } from "../parsing/types";
+import type { ParsedColumn, ParsedRelationship, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
+import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 import { inlineHelperFunctions } from "../parsing/inline-helpers";
 
@@ -13,7 +14,7 @@ interface DrizzleTable {
   indexes: { name: string; columns: string[]; unique: boolean }[];
 }
 
-interface ColumnRef {
+interface ColumnRef extends ReferentialActions {
   sourceTableName: string;
   sourceColumn: string;
   targetVar: string;
@@ -53,7 +54,7 @@ export function parseDrizzleSchema(content: string, name?: string): Diagram {
     if (sourceTable) {
       const col = sourceTable.columns.find((c) => c.name === ref.sourceColumn);
       if (col) {
-        col.references = { table: targetTableName, column: ref.targetColumn };
+        col.references = { table: targetTableName, column: ref.targetColumn, onDelete: ref.onDelete, onUpdate: ref.onUpdate };
       }
     }
     relationships.push({
@@ -61,6 +62,8 @@ export function parseDrizzleSchema(content: string, name?: string): Diagram {
       sourceColumn: ref.sourceColumn,
       targetTable: targetTableName,
       targetColumn: ref.targetColumn,
+      onDelete: ref.onDelete,
+      onUpdate: ref.onUpdate,
     });
   }
 
@@ -401,7 +404,7 @@ function buildColumn(
     ? /^\s*\(\s*\)\s*=>\s*(\w+)\.(\w+)\s*(?:,|$)/.exec(refArgs)
     : null;
   const ref = refMatch
-    ? { sourceColumn: fieldName, targetVar: refMatch[1]!, targetColumn: refMatch[2]! }
+    ? { sourceColumn: fieldName, targetVar: refMatch[1]!, targetColumn: refMatch[2]!, ...optionActions(refArgs!.slice(refMatch[0].length)) }
     : undefined;
 
   return { column, ref, end };

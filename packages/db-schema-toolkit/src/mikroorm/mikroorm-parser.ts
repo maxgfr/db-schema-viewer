@@ -1,6 +1,7 @@
 import type { Diagram, Cardinality } from "../domain";
 import type { ParsedColumn, ParsedRelationship } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
+import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 import { resolveClassInheritance } from "../parsing/inline-helpers";
 
@@ -30,9 +31,9 @@ export function parseMikroORMSchema(content: string, name?: string): Diagram {
     columns: entity.columns.map((col) => {
       const resolved = col.references
         ? {
+            ...col.references,
             table:
               classToTable.get(col.references.table) || col.references.table,
-            column: col.references.column,
           }
         : undefined;
       return {
@@ -282,6 +283,8 @@ function parseEntityColumns(
         references = {
           table: relMatch[1]!,
           column: "id", // Convention: FK references 'id' by default
+          // Version 6 names them deleteRule and updateRule
+          ...optionActions(decorators, "onDelete|deleteRule", "onUpdateIntegrity|updateRule"),
         };
       }
 

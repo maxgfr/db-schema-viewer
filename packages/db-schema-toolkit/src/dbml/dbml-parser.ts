@@ -1,6 +1,7 @@
 import type { Diagram, Cardinality } from "../domain";
-import type { ParsedColumn, ParsedRelationship } from "../parsing/types";
+import type { ParsedColumn, ParsedRelationship, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
+import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 
 interface DBMLColumn {
@@ -29,7 +30,7 @@ interface DBMLTable {
   columns: DBMLColumn[];
 }
 
-interface DBMLRef {
+interface DBMLRef extends ReferentialActions {
   sourceSchema?: string;
   sourceTable: string;
   sourceColumn: string;
@@ -317,9 +318,13 @@ function extractStandaloneRefs(content: string): DBMLRef[] {
     "gi",
   );
 
+  // `Ref: a.b > c.d [delete: cascade, update: no action]`
+  const actionsAfter = (text: string, index: number) =>
+    optionActions(/^\s*\[([^\]]*)\]/.exec(text.slice(index))?.[1], "delete", "update");
+
   let match;
   while ((match = refLineRegex.exec(content)) !== null) {
-    refs.push(toRef(match));
+    refs.push({ ...toRef(match), ...actionsAfter(content, refLineRegex.lastIndex) });
   }
 
   // Ref blocks: Ref name { ... }
@@ -330,7 +335,7 @@ function extractStandaloneRefs(content: string): DBMLRef[] {
     const innerRefRegex = new RegExp(refPair, "g");
     let innerMatch;
     while ((innerMatch = innerRefRegex.exec(body)) !== null) {
-      refs.push(toRef(innerMatch));
+      refs.push({ ...toRef(innerMatch), ...actionsAfter(body, innerRefRegex.lastIndex) });
     }
   }
 
@@ -436,6 +441,8 @@ function deduplicateRefs(
       targetTable: tgt,
       targetColumn: ref.targetColumn,
       cardinality: refTypeToCardinality(ref.type),
+      onDelete: ref.onDelete,
+      onUpdate: ref.onUpdate,
     });
   }
 

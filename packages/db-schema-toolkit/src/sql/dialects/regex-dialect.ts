@@ -1,5 +1,6 @@
 import type { DatabaseType } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedRelationship } from "../../parsing/types";
+import { sqlActions } from "../../parsing/referential-actions";
 
 // One identifier: quoted ("x", `x`, [x]) or bare. Quoted forms may hold dashes and dots.
 const IDENT = String.raw`(?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|'[^']+'|\w+)`;
@@ -68,6 +69,7 @@ export function parseWithRegex(sql: string, _dbType: DatabaseType): ParseResult 
       sourceColumn: unquote(match[2]!),
       targetTable: splitQualifiedName(match[3]!).name,
       targetColumn: unquote(match[4]!),
+      ...sqlActions(sql.slice(alterFKRegex.lastIndex)),
     });
   }
 
@@ -234,6 +236,7 @@ function parseColumns(body: string): ParsedColumn[] {
       column.references = {
         table: splitQualifiedName(ref[1]!).name,
         column: unquote(ref[2]!),
+        ...sqlActions(modifiers.slice(ref.index! + ref[0].length)),
       };
     }
 
@@ -257,6 +260,7 @@ function parseInlineFK(body: string, tableName: string): ParsedRelationship[] {
       sourceColumn: unquote(match[1]!),
       targetTable: splitQualifiedName(match[2]!).name,
       targetColumn: unquote(match[3]!),
+      ...sqlActions(body.slice(fkRegex.lastIndex)),
     });
   }
 

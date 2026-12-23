@@ -4,7 +4,8 @@ import sqlParser from "node-sql-parser";
 const { Parser } = sqlParser;
 const exprParser = new Parser();
 import type { DatabaseType } from "../../domain";
-import type { ParseResult, ParsedTable, ParsedColumn, ParsedIndex, ParsedRelationship } from "../../parsing/types";
+import type { ParseResult, ParsedTable, ParsedColumn, ParsedIndex, ParsedRelationship, ReferentialActions } from "../../parsing/types";
+import { referentialActions } from "../../parsing/referential-actions";
 import { parseWithRegex } from "./regex-dialect";
 
 
@@ -215,13 +216,19 @@ function extractRefColumnName(refCol: any): string | undefined {
   return undefined;
 }
 
-function extractInlineFK(colDef: any): { table: string; column: string } | undefined {
+/** `on_action: [{ type: "on delete", value: { value: "set null" } }]` */
+function extractActions(ref: any): ReferentialActions {
+  const stated = (type: string) => ref?.on_action?.find((action: any) => action?.type === type)?.value?.value;
+  return referentialActions(stated("on delete"), stated("on update"));
+}
+
+function extractInlineFK(colDef: any): ParsedColumn["references"] {
   if (colDef?.reference_definition) {
     const ref = colDef.reference_definition;
     const table = extractReferencedTable(ref.table?.[0]);
     const column = extractRefColumnName(ref.definition?.[0]) ?? extractRefColumnName(ref.columns?.[0]);
     if (table && column) {
-      return { table, column };
+      return { table, column, ...extractActions(ref) };
     }
   }
   return undefined;
@@ -233,6 +240,8 @@ function inlineRelationships(table: ParsedTable): ParsedRelationship[] {
     sourceColumn: col.name,
     targetTable: col.references.table,
     targetColumn: col.references.column,
+    onDelete: col.references.onDelete,
+    onUpdate: col.references.onUpdate,
   }] : []);
 }
 
@@ -374,6 +383,7 @@ function parseCreateTable(node: any, dialect: string): ParsedTable | null {
             col.references = {
               table: refTable,
               column: refCols[i] ?? refCols[0],
+              ...extractActions(def.reference_definition),
             };
           }
         }
@@ -433,7 +443,7 @@ function applyAlterTable(
           ) ?? [];
           names.forEach((sourceColumn, i) => {
             if (refTable && refCols[i]) {
-              relationships.push({ sourceTable: tableName, sourceColumn, targetTable: refTable, targetColumn: refCols[i] });
+              relationships.push({ sourceTable: tableName, sourceColumn, targetTable: refTable, targetColumn: refCols[i], ...extractActions(def.reference_definition) });
             } else complete = false;
           });
         } else if (kind.startsWith("primary key") || kind.startsWith("unique")) {

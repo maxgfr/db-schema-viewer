@@ -1,6 +1,7 @@
 import type { Diagram, DatabaseType } from "../domain";
-import type { ParsedColumn, ParsedRelationship, ParsedIndex } from "../parsing/types";
+import type { ParsedColumn, ParsedRelationship, ParsedIndex, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
+import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 
 interface PrismaField {
@@ -14,7 +15,7 @@ interface PrismaField {
 }
 
 /** A relation field with `@relation(fields: [...], references: [...])`. */
-interface PrismaRelation {
+interface PrismaRelation extends ReferentialActions {
   targetModel: string;
   fields: string[];
   references: string[];
@@ -269,6 +270,8 @@ function resolveRelationships(models: PrismaModel[]): ParsedRelationship[] {
           targetColumn: targetField.map || targetField.name,
           cardinality:
             field.isUnique && relation.fields.length === 1 ? "one-to-one" : "one-to-many",
+          onDelete: relation.onDelete,
+          onUpdate: relation.onUpdate,
         });
       });
     }
@@ -369,7 +372,7 @@ function splitTopLevel(text: string): string[] {
  */
 function parseRelationArgs(
   args: string,
-): Pick<PrismaRelation, "fields" | "references"> | undefined {
+): Omit<PrismaRelation, "targetModel"> | undefined {
   let fields: string[] | undefined;
   let references: string[] | undefined;
 
@@ -387,7 +390,7 @@ function parseRelationArgs(
     else if (key === "references") references = names;
   }
 
-  return fields && references ? { fields, references } : undefined;
+  return fields && references ? { fields, references, ...optionActions(args) } : undefined;
 }
 
 function mapPrismaType(type: string, enumNames: Set<string>): string {

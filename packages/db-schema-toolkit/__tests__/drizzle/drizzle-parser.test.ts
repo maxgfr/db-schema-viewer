@@ -541,7 +541,7 @@ export const posts = pgTable('posts', {
       .find((t) => t.name === "posts")!
       .fields.find((f) => f.name === "author_id");
     expect(authorId?.isForeignKey).toBe(true);
-    expect(authorId?.references).toEqual({ table: "users", field: "id" });
+    expect(authorId?.references).toEqual({ table: "users", field: "id", onDelete: "CASCADE" });
     expect(authorId?.nullable).toBe(false);
   });
 
@@ -561,7 +561,7 @@ export const posts = createTable('posts', (d) => ({
     const diagram = parseDrizzleSchema(content);
     expect(diagram.relationships).toHaveLength(1);
     const fields = diagram.tables.find((t) => t.name === "posts")!.fields;
-    expect(fields.find((f) => f.name === "authorId")?.references).toEqual({ table: "users", field: "id" });
+    expect(fields.find((f) => f.name === "authorId")?.references).toEqual({ table: "users", field: "id", onDelete: "CASCADE" });
     expect(fields.find((f) => f.name === "authorId")?.nullable).toBe(false);
     expect(fields.find((f) => f.name === "createdAt")?.nullable).toBe(false);
   });

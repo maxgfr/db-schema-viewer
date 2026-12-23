@@ -1,4 +1,10 @@
-import type { Cardinality } from "../domain";
+import type { Cardinality, ReferentialAction } from "../domain";
+
+/** The actions a foreign key states; absent when it states none. */
+export interface ReferentialActions {
+  onDelete?: ReferentialAction;
+  onUpdate?: ReferentialAction;
+}
 
 /** Intermediate column representation shared by all parsers. */
 export interface ParsedColumn {
@@ -9,7 +15,7 @@ export interface ParsedColumn {
   nullable: boolean;
   default?: string;
   comment?: string;
-  references?: {
+  references?: ReferentialActions & {
     table: string;
     column: string;
   };
@@ -33,7 +39,7 @@ export interface ParsedTable {
 }
 
 /** Intermediate relationship representation shared by all parsers. */
-export interface ParsedRelationship {
+export interface ParsedRelationship extends ReferentialActions {
   sourceTable: string;
   sourceColumn: string;
   targetTable: string;

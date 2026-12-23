@@ -1,6 +1,7 @@
 import type { Diagram, Cardinality } from "../domain";
 import type { ParsedColumn, ParsedRelationship } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
+import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 import { inlineObjectSpreads } from "../parsing/inline-helpers";
 
@@ -51,7 +52,7 @@ export function parseSequelizeSchema(content: string, name?: string): Diagram {
       // Resolve class names to table names
       const resolvedTable =
         classToTable.get(col.references.table) || col.references.table;
-      col.references = { table: resolvedTable, column: col.references.column };
+      col.references = { ...col.references, table: resolvedTable };
 
       // Find the target model to get the PK column name
       const targetModel = models.find(
@@ -284,6 +285,7 @@ function parseColumnBlock(fieldName: string, blockBody: string): ParsedColumn | 
       references = {
         table: modelMatch[1]!,
         column: keyMatch ? keyMatch[1]! : "id",
+        ...optionActions(blockBody),
       };
     }
   }
@@ -386,6 +388,7 @@ function extractAssociations(
 
     // For belongsTo/hasMany/hasOne, ensure the FK column exists on the owning model
     // so that resolveRelationships in buildDiagram can match it.
+    const actions = assocType === "belongsToMany" ? {} : optionActions(options);
     if (assocType !== "belongsToMany") {
       const fkOwnerModel = models.find((m) => m.tableName === relSourceTable);
       if (
@@ -398,7 +401,7 @@ function extractAssociations(
           primaryKey: false,
           unique: assocType === "hasOne",
           nullable: true,
-          references: { table: relTargetTable, column: relTargetColumn },
+          references: { table: relTargetTable, column: relTargetColumn, ...actions },
         });
       }
     }
@@ -420,6 +423,7 @@ function extractAssociations(
         targetColumn: relTargetColumn,
         cardinality,
         isOrmOnly: true,
+        ...actions,
       });
     }
   }

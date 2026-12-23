@@ -28,6 +28,14 @@ function mapType(type: string, targetDb: DatabaseType): string {
   return type;
 }
 
+const RESERVED = new Set(
+  ("all and any array as asc between by case cast check column connect constraint create cross current date default define delete desc distinct drop else end enum exists extract false fetch following for from full grant group grouping groups having hash if ignore in increment inner insert intersect interval into is issue join lateral left like limit lookup merge minus natural new no not null nulls of on or order organization outer over partition preceding proto qualify range recursive regexp respect revoke right rlike rollup row rows sample schema select set some start struct table then to trigger true try_cast unbounded union unique unnest update using values view when whenever where window with within").split(" "),
+);
+
+function isPlainName(name: string): boolean {
+  return /^[A-Za-z_]\w*$/.test(name) && !RESERVED.has(name.toLowerCase());
+}
+
 function quoteIdentifier(name: string, dbType: DatabaseType): string {
   switch (dbType) {
     case "mysql":
@@ -40,9 +48,11 @@ function quoteIdentifier(name: string, dbType: DatabaseType): string {
       return `"${name.replace(/"/g, '""')}"`;
     case "sqlite":
       return `"${name.replace(/"/g, '""')}"`;
+    // Kept bare when they can be: quotes would make a Snowflake name case-sensitive
     case "bigquery":
+      return isPlainName(name) ? name : `\`${name.replace(/[\\`]/g, "\\$&")}\``;
     case "snowflake":
-      return name;
+      return isPlainName(name) ? name : `"${name.replace(/"/g, '""')}"`;
     default:
       return `"${name.replace(/"/g, '""')}"`;
   }
@@ -141,9 +151,11 @@ function referenceClause(fk: ResolvedFK, targetDb: DatabaseType): string {
   const refTable = fk.targetTable
     ? qualifiedName(fk.targetTable, targetDb)
     : quoteIdentifier(fk.targetTableName, targetDb);
+  const { onDelete, onUpdate } = fk.field.references ?? {};
   // BigQuery doesn't support ON DELETE/UPDATE actions
-  const cascade = targetDb === "bigquery" ? "" : " ON DELETE CASCADE ON UPDATE CASCADE";
-  return `REFERENCES ${refTable} (${quoteIdentifier(fk.targetFieldName, targetDb)})${cascade}`;
+  const actions = targetDb === "bigquery" ? ""
+    : `${onDelete ? ` ON DELETE ${onDelete}` : ""}${onUpdate ? ` ON UPDATE ${onUpdate}` : ""}`;
+  return `REFERENCES ${refTable} (${quoteIdentifier(fk.targetFieldName, targetDb)})${actions}`;
 }
 
 function columnType(field: DBField, targetDb: DatabaseType): string {
@@ -223,7 +235,7 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
 function generateFKs(table: DBTable, diagram: Diagram, targetDb: DatabaseType): string[] {
   if (targetDb === "sqlite") return [];
   return resolveForeignKeys(table, diagram).map((fk) => {
-    const constraint = `fk_${table.name}_${fk.field.name}`;
+    const constraint = quoteIdentifier(`fk_${table.name}_${fk.field.name}`, targetDb);
     return `ALTER TABLE ${qualifiedName(table, targetDb)} ADD CONSTRAINT ${constraint} FOREIGN KEY (${quoteIdentifier(fk.field.name, targetDb)}) ${referenceClause(fk, targetDb)};`;
   });
 }
