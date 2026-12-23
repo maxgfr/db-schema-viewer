@@ -440,6 +440,29 @@ describe("diffSchemas", () => {
     expect(td.addedIndexes).toEqual(["idx_username"]);
   });
 
+  it.each([
+    ["uniqueness", makeIndex("i", ["a", "b"]), makeIndex("i", ["a", "b"], true), "i (a, b)", "i (unique: a, b)"],
+    ["column order", makeIndex("i", ["a", "b"]), makeIndex("i", ["b", "a"]), "i (a, b)", "i (b, a)"],
+    ["uniqueness and name", makeIndex("i", ["a"]), makeIndex("j", ["a"], true), "i", "j"],
+  ])("detects a change of %s in an index", (_what, before, after, removed, added) => {
+    const withIndex = (index: DBIndex) =>
+      makeDiagram([makeTable("t", [makeField({ name: "a", type: "INT" }), makeField({ name: "b", type: "INT" })], { indexes: [index] })]);
+    const [table] = diffSchemas(withIndex(before), withIndex(after)).modifiedTables;
+    expect([table?.removedIndexes, table?.addedIndexes]).toEqual([[removed], [added]]);
+  });
+
+  it("does not take a renamed index, or another case, for a change", () => {
+    const withIndex = (index: DBIndex) => makeDiagram([makeTable("t", [makeField({ name: "a", type: "INT" })], { indexes: [index] })]);
+    expect(diffSchemas(withIndex(makeIndex("i", ["a"], true)), withIndex(makeIndex("j", ["A"], true))).modifiedTables).toEqual([]);
+  });
+
+  it("detects a foreign key that deletes its rows from now on", () => {
+    const withAction = (onDelete?: "CASCADE") =>
+      makeDiagram([makeTable("t", [makeField({ name: "a", type: "INT", isForeignKey: true, references: { table: "u", field: "id", ...(onDelete && { onDelete }) } })])]);
+    expect(diffSchemas(withAction(), withAction("CASCADE")).modifiedTables[0]!.modifiedFields[0]!.changes)
+      .toEqual([{ property: "references", oldValue: "u.id", newValue: "u.id ON DELETE CASCADE" }]);
+  });
+
   it("detects multiple field property changes at once", () => {
     const tableBefore = makeTable("items", [
       makeField({

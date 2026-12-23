@@ -67,9 +67,22 @@ function fieldIdToName(tables: DBTable[]): Map<string, string> {
   return map;
 }
 
-/** Canonical key for an index: sorted column names joined by comma (lowercased) */
+/** What an index does, whatever its name: whether it is unique, and its columns in their order. */
 function indexKey(index: DBIndex): string {
-  return [...index.columns].map(normalize).sort().join(",");
+  return JSON.stringify([index.unique, ...index.columns.map(normalize)]);
+}
+
+/** Its name, with what it does when an index of the same name replaces it. */
+function indexLabel(index: DBIndex, others: Iterable<DBIndex>): string {
+  const renewed = [...others].some((other) => other.name === index.name);
+  return renewed ? `${index.name} (${index.unique ? "unique: " : ""}${index.columns.join(", ")})` : index.name;
+}
+
+/** `users.id ON DELETE CASCADE`, or nothing. */
+function referenceText({ references }: DBField): string {
+  if (!references) return "";
+  const { table, field, onDelete, onUpdate } = references;
+  return `${table}.${field}${onDelete ? ` ON DELETE ${onDelete}` : ""}${onUpdate ? ` ON UPDATE ${onUpdate}` : ""}`;
 }
 
 /** Canonical key for a relationship using table+field names */
@@ -127,12 +140,8 @@ function diffFields(before: DBField, after: DBField): FieldDiff | null {
   }
 
   // Check references changes
-  const oldRef = before.references
-    ? `${before.references.table}.${before.references.field}`
-    : "";
-  const newRef = after.references
-    ? `${after.references.table}.${after.references.field}`
-    : "";
+  const oldRef = referenceText(before);
+  const newRef = referenceText(after);
   if (oldRef !== newRef) {
     changes.push({
       property: "references",
@@ -196,13 +205,13 @@ function diffTables(before: DBTable, after: DBTable): TableDiff | null {
 
   for (const [key, idx] of beforeIndexKeys) {
     if (!afterIndexKeys.has(key)) {
-      removedIndexes.push(idx.name);
+      removedIndexes.push(indexLabel(idx, afterIndexKeys.values()));
     }
   }
 
   for (const [key, idx] of afterIndexKeys) {
     if (!beforeIndexKeys.has(key)) {
-      addedIndexes.push(idx.name);
+      addedIndexes.push(indexLabel(idx, beforeIndexKeys.values()));
     }
   }
 
