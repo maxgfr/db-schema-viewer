@@ -216,8 +216,11 @@ test("a shuffled layout and a deleted note can be taken back", async ({ page }) 
 test("fields are large enough not to zoom the page of a phone", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await start(page);
+  await expect(page.getByRole("textbox", { name: "Search tables and fields" })).toBeVisible();
   const sizes = await page.locator("input:visible, select:visible").evaluateAll((fields) =>
     fields.map((field) => parseFloat(getComputedStyle(field).fontSize)));
+  // The smallest of no field at all is Infinity
+  expect(sizes.length).toBeGreaterThan(0);
   expect(Math.min(...sizes)).toBeGreaterThanOrEqual(16);
 });
 
