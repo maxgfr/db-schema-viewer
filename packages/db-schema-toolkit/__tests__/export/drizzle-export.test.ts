@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { exportDiagramToDrizzle } from "../../src/export/drizzle-export";
 import type { Diagram } from "../../src/domain";
+import { parseSQLWithType } from "../../src/sql/sql-import";
 
 describe("exportDiagramToDrizzle", () => {
   it("generates a basic table with a primary key", () => {
@@ -285,5 +286,14 @@ describe("exportDiagramToDrizzle", () => {
 
     const result = exportDiagramToDrizzle(diagram);
     expect(result).toContain(".references(() => users.id)");
+  });
+
+  it.each(["postgresql", "mysql", "sqlite"] as const)("declares a composite primary key once, after the columns (%s)", (type) => {
+    const sql = "CREATE TABLE order_items (order_id INTEGER NOT NULL, sku VARCHAR(20) NOT NULL, qty INTEGER, PRIMARY KEY (order_id, sku));";
+    const result = exportDiagramToDrizzle(parseSQLWithType(sql, type));
+    expect(result).toMatch(/^import \{.*\bprimaryKey\b.*\} from "drizzle-orm/m);
+    expect(result).toContain("}, (table) => [\n  primaryKey({ columns: [table.orderId, table.sku] }),\n]);");
+    expect(result).not.toContain(".primaryKey()");
+    expect(result).toMatch(/orderId: \w+\("order_id"\)\.notNull\(\)/);
   });
 });

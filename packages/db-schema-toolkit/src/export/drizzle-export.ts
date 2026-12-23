@@ -251,6 +251,7 @@ function buildColumnBuilder(
   table: DBTable,
   dialect: DrizzleDialect,
   fkMap: Map<string, { targetTableName: string; targetFieldName: string }>,
+  compositePrimaryKey: boolean,
 ): ColumnBuilderInfo {
   const { builder, lengthArg } = mapSqlTypeToDrizzle(field.type, dialect);
 
@@ -264,11 +265,13 @@ function buildColumnBuilder(
 
   const chains: string[] = [];
 
-  if (field.primaryKey) {
+  // Drizzle takes `.primaryKey()` on one column only: the key of several is declared after them
+  const alonePrimaryKey = field.primaryKey && !compositePrimaryKey;
+  if (alonePrimaryKey) {
     chains.push(".primaryKey()");
   }
 
-  if (!field.nullable && !field.primaryKey && !isAutoIncrement(field.type)) {
+  if ((!field.nullable || field.primaryKey) && !alonePrimaryKey && !isAutoIncrement(field.type)) {
     chains.push(".notNull()");
   }
 
@@ -355,18 +358,27 @@ export function exportDiagramToDrizzle(diagram: Diagram): string {
   for (let i = 0; i < diagram.tables.length; i++) {
     const table = diagram.tables[i]!;
     const varName = toCamelCase(table.name);
+    const pkFields = table.fields.filter((f) => f.primaryKey);
+    const compositePrimaryKey = pkFields.length > 1;
 
     body.push(`export const ${varName} = ${tableFunction}("${table.name}", {`);
 
     for (const field of table.fields) {
-      const colInfo = buildColumnBuilder(field, table, dialect, fkMap);
+      const colInfo = buildColumnBuilder(field, table, dialect, fkMap, compositePrimaryKey);
       const camelFieldName = toCamelCase(field.name);
       const chainStr = colInfo.chains.join("");
       if (chainStr.includes("sql`")) usesSql = true;
       body.push(`  ${camelFieldName}: ${colInfo.builder}(${colInfo.args})${chainStr},`);
     }
 
-    body.push("});");
+    if (compositePrimaryKey) {
+      usedBuilders.add("primaryKey");
+      body.push("}, (table) => [");
+      body.push(`  primaryKey({ columns: [${pkFields.map((f) => `table.${toCamelCase(f.name)}`).join(", ")}] }),`);
+      body.push("]);");
+    } else {
+      body.push("});");
+    }
 
     if (i < diagram.tables.length - 1) {
       body.push("");
