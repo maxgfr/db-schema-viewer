@@ -87,6 +87,7 @@ export const ja: Record<string, string> = {
   "landing.shortcut.share": "共有",
   "landing.shortcut.close": "閉じる",
   "landing.builtWith": "Next.js、React Flow、Tailwind CSSで構築",
+  "landing.about": "このアプリについて",
   "landing.github": "GitHub",
   "landing.star": "Star",
 

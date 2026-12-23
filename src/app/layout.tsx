@@ -2,20 +2,16 @@ import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
 import { I18nWrapper } from "./_components/I18nWrapper";
 import { buildContentSecurityPolicy } from "@/lib/security/csp.mjs";
+import { SITE, STRUCTURED_DATA } from "@/lib/site";
 import "./globals.css";
 
-
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL ||
-      "https://db-schema-viewer.maxgfr.fr"
-  ),
+  metadataBase: new URL(SITE.url),
   title: {
-    default: "DB Schema Viewer - Visualize & Share Database Schemas",
-    template: "%s | DB Schema Viewer",
+    default: SITE.title,
+    template: `%s | ${SITE.name}`,
   },
-  description:
-    "Free, open-source database schema visualizer. Upload SQL, Prisma, Drizzle, or TypeORM schemas to get interactive ER diagrams, AI-powered reviews, and shareable URLs. Supports PostgreSQL, MySQL, SQLite, and more. 100% client-side — your data never leaves your browser.",
+  description: SITE.description,
   keywords: [
     "database schema viewer",
     "ER diagram",
@@ -42,23 +38,21 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    siteName: "DB Schema Viewer",
-    title: "DB Schema Viewer - Visualize & Share Database Schemas",
-    description:
-      "Free database schema visualizer with AI-powered review. Upload SQL, get interactive ER diagrams, share via URL. 100% client-side.",
+    siteName: SITE.name,
+    title: SITE.title,
+    description: SITE.description,
+    url: SITE.url,
+    images: [{ url: SITE.url + SITE.image, width: 1200, height: 630 }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "DB Schema Viewer - Visualize & Share Database Schemas",
-    description:
-      "Free database schema visualizer with AI-powered review. Upload SQL, get interactive ER diagrams, share via URL. 100% client-side.",
   },
   robots: {
     index: true,
     follow: true,
   },
   alternates: {
-    canonical: "./",
+    canonical: SITE.url,
   },
 };
 
@@ -100,8 +94,19 @@ export default function RootLayout({
           content={buildContentSecurityPolicy({ dev: process.env.NODE_ENV !== "production", meta: true })}
         />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: STRUCTURED_DATA }} />
       </head>
       <body className="min-h-screen bg-background font-sans antialiased">
+        <noscript>
+          <h1>{SITE.name}</h1>
+          <p>
+            Paste a SQL script or a Prisma, Drizzle, TypeORM or DBML schema and see its tables and relations as an
+            interactive diagram. The app runs in your browser and needs JavaScript.
+          </p>
+          <p>
+            <a href="./about/">What it reads, checks and exports</a>
+          </p>
+        </noscript>
         <I18nWrapper>
           {children}
         </I18nWrapper>

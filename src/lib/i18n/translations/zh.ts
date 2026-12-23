@@ -87,6 +87,7 @@ export const zh: Record<string, string> = {
   "landing.shortcut.share": "分享",
   "landing.shortcut.close": "关闭",
   "landing.builtWith": "使用 Next.js、React Flow 和 Tailwind CSS 构建",
+  "landing.about": "关于",
   "landing.github": "GitHub",
   "landing.star": "加星",
 

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Turn a database schema into an ER diagram, in the browser</title>
+<meta name="description" content="What DB Schema Viewer reads, what it checks, what it exports, and where your schema goes. It draws a diagram from SQL, Prisma, Drizzle, TypeORM or DBML files.">
+<link rel="canonical" href="https://db-schema-viewer.maxgfr.fr/about/">
+<link rel="alternate" hreflang="en" href="https://db-schema-viewer.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://db-schema-viewer.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://db-schema-viewer.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DB Schema Viewer">
+<meta property="og:title" content="Turn a database schema into an ER diagram, in the browser">
+<meta property="og:description" content="What DB Schema Viewer reads, what it checks, what it exports, and where your schema goes. It draws a diagram from SQL, Prisma, Drizzle, TypeORM or DBML files.">
+<meta property="og:url" content="https://db-schema-viewer.maxgfr.fr/about/">
+<meta property="og:image" content="https://db-schema-viewer.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"DB Schema Viewer","url":"https://db-schema-viewer.maxgfr.fr/","description":"What DB Schema Viewer reads, what it checks, what it exports, and where your schema goes. It draws a diagram from SQL, Prisma, Drizzle, TypeORM or DBML files.","image":"https://db-schema-viewer.maxgfr.fr/og.png","applicationCategory":"DeveloperApplication","operatingSystem":"Any","inLanguage":["en","fr","de","it","es","zh","ja","ru"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/db-schema-viewer","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#4f46e5;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#4f46e5 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../icon.svg" alt="" width="40" height="40"><a class="name" href="../">DB Schema Viewer</a><a class="lang" hreflang="fr" lang="fr" href="fr/">En français</a></header>
+<main>
+<h1>See your database schema as a diagram</h1>
+<p>DB Schema Viewer reads the files that describe a database and draws its tables, keys and relations. You paste a SQL script or drop a schema file, and you get a diagram you can move around, search and share.</p>
+<p>It helps when you join a project and need to understand forty tables, when you review a migration, or when the documentation needs a picture of the model. It is a viewer: you do not edit the tables in it.</p>
+<p><a class="open" href="../">Open DB Schema Viewer</a></p>
+<h2>What it can read</h2>
+<p>SQL for PostgreSQL, MySQL, MariaDB, SQLite, Supabase, CockroachDB, ClickHouse, BigQuery and Snowflake. The dialect is detected from the script.</p>
+<p>It also reads the schema files of Prisma, Drizzle, TypeORM, Sequelize, MikroORM and Kysely, and DBML. These readers are in beta: they recognise the usual ways of writing a schema, and unusual code can escape them. When statements could not be read, the app says how many and shows the first ones, so you know the diagram is incomplete.</p>
+<h2>A typical session</h2>
+<p>Import a file, or open one of the sample schemas from the home page. The tables appear on a canvas you can zoom and rearrange, with a list on the side to find a table or a field by name. On a large schema you can isolate one table and its direct neighbours.</p>
+<p>Relations can be drawn in Crow&#x27;s Foot, UML or Chen notation, and you can leave sticky notes on the canvas. Your work is saved in the browser as you go, and recent projects are listed on the home page.</p>
+<h2>What else you can do with a schema</h2>
+<ul>
+<li>Check it: tables without a primary key, foreign keys without an index, mixed naming styles and possible normalization problems, with a score out of 100. This works without AI.</li>
+<li>Compare it with a second version and see the tables, fields, indexes and relations that were added, removed or changed.</li>
+<li>Export the diagram as PNG, SVG or PDF, or the schema as SQL for another database, Prisma, Drizzle, DBML, Mermaid, PlantUML or Markdown.</li>
+<li>Open a SQL dump of up to 5 MB to browse and chart its rows, or generate fake rows from the schema.</li>
+</ul>
+<h2>Where your schema goes</h2>
+<p>Reading, drawing, checking and exporting happen in your browser. There is no account, and projects are kept in the storage of that browser: clearing the site&#x27;s data deletes them, so export a project file for anything you want to keep.</p>
+<p>The AI features are optional and need your own key for OpenAI, Anthropic, Google, Mistral or a compatible service. When you use them, the part of the schema or data they need goes straight from your browser to that provider. A model running on your own machine works too, for instance through Ollama.</p>
+<h2>Questions</h2>
+<h3>Does it connect to my database?</h3>
+<p>No. It reads schema files and SQL scripts. Export the structure with the tool of your database first, for instance a dump without the data.</p>
+<h3>Is a share link private?</h3>
+<p>The link carries the whole diagram, compressed but not encrypted. Nothing is stored on a server, and anyone who has the link can read the schema. A very large schema makes a very long link, which some tools cut; send a project file in that case.</p>
+<h3>Does it work offline?</h3>
+<p>After a first visit the app opens without a connection, and it can be installed from the browser. The AI features need the network, unless the model runs on your machine.</p>
+<h3>Is there a command line version?</h3>
+<p>Yes. The npm package db-schema-toolkit has the same readers, exports and checks for scripts and continuous integration.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/db-schema-viewer">Source code on GitHub</a>. Made by <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Other apps: <a href="https://csv-ai-analyzer.maxgfr.fr/">CSV AI Analyzer</a>, <a href="https://devkit.maxgfr.fr/">devkit</a>, <a href="https://codeindex.maxgfr.fr/">codeindex</a>.</p>
+</footer>
+</body>
+</html>

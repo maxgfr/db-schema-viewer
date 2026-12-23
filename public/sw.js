@@ -4,6 +4,8 @@ const CACHE_NAME = `${CACHE_PREFIX}v3-${self.registration.scope}`;
 const shellUrl = self.registration.scope;
 // Brings over the data of the old address: a page of its own, always from the network.
 const moveUrl = new URL("move.html", shellUrl).href;
+// Read by search engines and never needed offline: always from the network too.
+const sitePages = new Set(["about/", "about/fr/", "robots.txt", "sitemap.xml", "og.png"].map((path) => new URL(path, shellUrl).href));
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
@@ -42,7 +44,7 @@ async function asWorkerScript(response) {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== self.location.origin || !url.href.startsWith(shellUrl)) return;
-  if (url.origin + url.pathname === moveUrl) return;
+  if (url.origin + url.pathname === moveUrl || sitePages.has(url.origin + url.pathname)) return;
   if (event.request.destination === "worker") {
     event.respondWith(respond(event, url).then(asWorkerScript));
     return;

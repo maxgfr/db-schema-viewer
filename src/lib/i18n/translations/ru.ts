@@ -87,6 +87,7 @@ export const ru: Record<string, string> = {
   "landing.shortcut.share": "Поделиться",
   "landing.shortcut.close": "Закрыть",
   "landing.builtWith": "Создано с Next.js, React Flow и Tailwind CSS",
+  "landing.about": "О приложении",
   "landing.github": "GitHub",
   "landing.star": "Звезда",
 

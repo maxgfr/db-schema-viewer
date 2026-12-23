@@ -14,6 +14,11 @@ const config = {
   turbopack: {
     resolveAlias: { "webslm/ai-sdk": "./src/lib/webslm-unavailable.ts" },
   },
+  // The text pages of public/about/: a static host finds their index.html, the Next server does not.
+  rewrites: standalone ? async () => [
+    { source: "/about/", destination: "/about/index.html" },
+    { source: "/about/fr/", destination: "/about/fr/index.html" },
+  ] : undefined,
   // A static export cannot send headers: layout.tsx carries the CSP in a <meta> tag.
   headers: standalone ? async () => [
     {

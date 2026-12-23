@@ -105,7 +105,7 @@ const ALL_SAMPLES = [
 export function Landing({ onProjectOpened, theme, themeMode, onToggleTheme }: LandingProps) {
   const [showUpload, setShowUpload] = useState(false);
   const [activeTab, setActiveTab] = useState<SampleTab>("sql");
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
 
   const sampleController = useRef<AbortController | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
@@ -350,6 +350,12 @@ export function Landing({ onProjectOpened, theme, themeMode, onToggleTheme }: La
               {t("landing.builtWith")}
             </p>
             <div className="flex items-center gap-4">
+              <a
+                href={locale === "fr" ? "./about/fr/" : "./about/"}
+                className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {t("landing.about")}
+              </a>
               <a
                 href="https://github.com/maxgfr/db-schema-viewer"
                 target="_blank"

@@ -101,6 +101,7 @@ src/
     project/project.ts                # Versioned .dbschema.json envelope (zod)
     i18n/                             # I18n context + translations (en, fr, de, es, it, ja, ru, zh)
     security/csp.mjs                  # Single source for the Content-Security-Policy
+    site.ts                           # Title, description and structured data read by search engines (public/about/ has its own)
     export/                           # PNG/SVG (html-to-image) and multi-page PDF (jsPDF)
     sharing/encode-state.ts           # URL fragment encoding for diagrams, notes and view settings
     storage/
