@@ -354,18 +354,15 @@ function parseCreateTable(node: any, dialect: string): ParsedTable | null {
     // Constraint: UNIQUE
     if (def.resource === "constraint" && def.constraint_type === "unique") {
       const uqCols = def.definition?.map((d: any) => extractRefColumnName(d) ?? d) ?? [];
-      const idxName = def.constraint ?? `uq_${tableName}_${uqCols.join("_")}`;
+      const idxName = def.constraint ?? def.index ?? `uq_${tableName}_${uqCols.join("_")}`;
       indexes.push({
         name: idxName,
         columns: uqCols,
         unique: true,
       });
-      // Mark columns
-      for (const col of columns) {
-        if (uqCols.includes(col.name)) {
-          col.unique = true;
-        }
-      }
+      // Together, the columns of a composite constraint are unique; each of them is not
+      const only = uqCols.length === 1 && columns.find((c) => c.name === uqCols[0]);
+      if (only) only.unique = true;
     }
 
     // Constraint: FOREIGN KEY

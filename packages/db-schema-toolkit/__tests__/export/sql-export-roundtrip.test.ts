@@ -111,3 +111,17 @@ describe("defaults in the exported SQL", () => {
     expect(exported).toContain("DEFAULT uuid()");
   });
 });
+
+describe("unique constraints", () => {
+  it("do not make each column of a composite one unique", () => {
+    const diagram = parseSQLWithType(`
+      CREATE TABLE users (id INT PRIMARY KEY);
+      CREATE TABLE members (user_id INT REFERENCES users(id), team_id INT, badge INT, UNIQUE (user_id, team_id), CONSTRAINT one_badge UNIQUE (badge));
+    `, "postgresql");
+    expect(diagram.tables[1]!.fields.map((f) => f.unique)).toEqual([false, false, true]);
+    expect(diagram.relationships[0]!.cardinality).toBe("one-to-many");
+    const sql = exportDiagramToSQL(diagram, "postgresql");
+    expect(sql).toMatch(/"user_id" INT,\n {2}"team_id" INT,/);
+    expect(sql).toContain('("user_id", "team_id")');
+  });
+});
