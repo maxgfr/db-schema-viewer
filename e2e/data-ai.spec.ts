@@ -42,6 +42,7 @@ test("dump sorting, filtering, CSV, replacement and generated charts", async ({ 
   const csvDownload = page.waitForEvent("download");
   await page.getByTitle("Export current table as CSV").click();
   const csv = await readFile((await (await csvDownload).path())!, "utf8");
+  expect(csv).toMatch(/^\ufeffid,name,amount/);
   expect(csv).toContain("User 74");
   expect(csv).not.toContain("User 73");
   await upload("INSERT INTO users (id,name,amount) VALUES (1,'Replacement',10);");
@@ -74,6 +75,10 @@ test("AI streams a mocked response and retains conversation when reopened", asyn
   await page.getByRole("button", { name: "Close AI panel", exact: true }).click();
   await page.getByRole("button", { name: "AI", exact: true }).click();
   await expect(page.getByText("The users table has a primary key.", { exact: true })).toBeVisible();
+  // The project is saved, but the answer is kept in memory only: leaving asks first.
+  await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
+  const leavesAtOnce = await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  expect(leavesAtOnce).toBe(false);
 });
 
 test("AI challenge renders and exports a mocked structured review", async ({ page, baseURL }) => {

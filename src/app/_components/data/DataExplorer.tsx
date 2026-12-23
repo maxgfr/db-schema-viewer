@@ -314,7 +314,9 @@ function DataExplorerContent({
 
 	const handleExportCSV = useCallback(() => {
 		if (!currentTable) return;
-		const escapeCSV = (str: string) => {
+		const escapeCSV = (value: string) => {
+			// Text that a spreadsheet would run as a formula gets an apostrophe; numbers do not.
+			const str = /^[=+\-@\t\r]/.test(value) && !Number.isFinite(Number(value)) ? `'${value}` : value;
 			if (str.includes(",") || str.includes('"') || str.includes("\n") || str.includes("\r")) {
 				return `"${str.replace(/"/g, '""')}"`;
 			}
@@ -331,7 +333,8 @@ function DataExplorerContent({
 				.join(","),
 		);
 		const csv = [header, ...rows].join("\n");
-    downloadBlob(csv, `${currentTable.name}.csv`, "text/csv;charset=utf-8");
+		// Excel reads UTF-8 only after a byte order mark.
+		downloadBlob(`\ufeff${csv}`, `${currentTable.name}.csv`, "text/csv;charset=utf-8");
 		toast.success(t("data.csvExported"));
 	}, [currentTable, filteredRows, t]);
 
