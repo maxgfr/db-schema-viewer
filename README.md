@@ -354,7 +354,7 @@ The AI model picker builds its catalog in the browser from models.dev and OpenRo
 
 ### Self-hosting with Docker
 
-The two-stage `Dockerfile` (builder → runner, `node:24-alpine`, non-root user) builds the standalone Next.js server, which also sends the CSP and security headers. Images are published to GHCR on releases.
+The two-stage `Dockerfile` (builder → runner, `node:26-alpine`, non-root user) builds the standalone Next.js server, which also sends the CSP and security headers. Images are published to GHCR on releases.
 
 ```bash
 docker compose up --build   # http://localhost:3000

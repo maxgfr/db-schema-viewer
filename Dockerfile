@@ -1,5 +1,8 @@
 # ── Stage 1: Install dependencies + build ─────────────────────────────────────
-FROM node:26-alpine AS builder
+# The build gives plain JavaScript: it runs on the builder's own platform, not
+# under emulation. The only native module Next.js can load is sharp, to resize
+# images, and "images.unoptimized" turns that off.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS builder
 # Node >= 25 no longer bundles corepack: install the pinned pnpm (keep in sync with "packageManager") with npm.
 RUN npm install -g pnpm@10.30.0 && npm cache clean --force
 WORKDIR /app

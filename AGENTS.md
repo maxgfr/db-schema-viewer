@@ -176,7 +176,7 @@ pnpm build            # Production build — must succeed
 
 ## Docker
 
-- Two-stage Dockerfile (builder → runner) on `node:24-alpine`, with a non-root user
+- Two-stage Dockerfile (builder → runner) on `node:26-alpine`, with a non-root user
 - `docker-compose.yml` with optional Ollama service for local AI
 - Uses standalone Next.js output mode in Docker
 
