@@ -222,7 +222,10 @@ function renderDiagramPage(
     offsetX,
     MARGIN + 35,
     renderedWidth,
-    renderedHeight
+    renderedHeight,
+    undefined,
+    // Without it the pixels are stored as they are: 4 MB for a small diagram
+    "FAST"
   );
 }
 
