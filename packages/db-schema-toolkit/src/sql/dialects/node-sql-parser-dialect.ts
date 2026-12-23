@@ -282,9 +282,9 @@ export function parseWithNodeSqlParser(
     } catch {
       // Statement couldn't be parsed - try regex fallback for this statement
       const fallbackTable = tryRegexFallback(stmt);
-      // It only knows plain names: "Order Details", [Unit Price] or "détails" would be lost
+      // It only knows plain names: "Order Details", [Unit Price] or "détails" would be lost, or cut to "Order"
       const quoted = CREATE_TABLE.test(stmt) ? parseWithRegex(stmt, dbType) : undefined;
-      if (quoted?.tables[0] && (quoted.tables.length > 1 || quoted.tables[0].columns.length > (fallbackTable?.columns.length ?? -1))) {
+      if (quoted?.tables[0] && (quoted.tables.length > 1 || quoted.tables[0].columns.length >= (fallbackTable?.columns.length ?? 0))) {
         tables.push(...quoted.tables);
         relationships.push(...quoted.relationships, ...quoted.tables.flatMap(inlineRelationships));
       } else if (fallbackTable) {
