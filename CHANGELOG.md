@@ -1,3 +1,13 @@
+## [3.1.7](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.6...v3.1.7) (2026-12-23)
+
+
+### Bug Fixes
+
+* give a way back after a shuffled layout, a deleted note or a stray click ([3048342](https://github.com/maxgfr/db-schema-viewer/commit/3048342ee3e0af4b133b4d11a3940d36f96fde5a))
+* keep a quoted column name whole when it is the only one ([0671144](https://github.com/maxgfr/db-schema-viewer/commit/067114441e7759cd0169e1bb7c3d6b6cf26e5d28))
+* open the exported CSV correctly in Excel, and stop the zoom on phones ([6eb8f0c](https://github.com/maxgfr/db-schema-viewer/commit/6eb8f0c40b98b0533ca15359b3e4ce5bf54e5cd7))
+* read quoted names, and say which statements an import left out ([a6535ad](https://github.com/maxgfr/db-schema-viewer/commit/a6535adda12fc03c7e24d8eeff3ee26f13b09787))
+
 ## [3.1.6](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.5...v3.1.6) (2026-12-23)
 
 
