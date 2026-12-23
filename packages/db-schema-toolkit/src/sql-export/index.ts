@@ -76,6 +76,32 @@ function isIntegerType(type: string): boolean {
   );
 }
 
+/** Numbers and booleans: a default that is not recognised below is an expression, not a text. */
+function isNumericOrBoolean(type: string): boolean {
+  return /^(?:u?int(?:eger)?\d*|(?:tiny|small|medium|big)int|(?:small|big)?serial|decimal|numeric|number|float\d*|double|real|money|bit|bool(?:ean)?)\b/i.test(type.trim());
+}
+
+/** A default already written as SQL: quoted, a number, a keyword, a call, a cast. */
+const SQL_VALUE = new RegExp([
+  String.raw`^(?:null|true|false|current_\w+|localtime|localtimestamp)\b(?!\s+(?!on\b))`,
+  String.raw`^(?:[enxb]|date|time|timestamp|interval)?\s*'(?:[^']|'')*'`,
+  String.raw`^[\w.]+\(`,
+  String.raw`^\(`,
+  String.raw`^\S+::\w`,
+  String.raw`^array\s*\[`,
+].join("|"), "i");
+
+/** The parsers drop the quotes of a text default. An empty one is a default too. */
+function defaultValue(field: DBField): string | undefined {
+  const value = field.default;
+  if (value === undefined || SQL_VALUE.test(value.trim())) return value;
+  // Not a text for a number or a boolean column
+  if (isNumericOrBoolean(field.type)) return value.trim() || undefined;
+  // Prisma keeps its own quotes; SQL sources keep '' for a quote
+  const text = value.replace(/^"([\s\S]*)"$/, "$1").replace(/''?/g, "''");
+  return `'${text}'`;
+}
+
 function isTemporalType(type: string): boolean {
   return /^(timestamp|timestamptz|datetime|date|time)\b/i.test(type.trim());
 }
@@ -179,7 +205,8 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
     const autoIncrement = generated && isIntegerType(field.type);
     let type = columnType(field, targetDb);
     const suffixes: string[] = [];
-    let defaultClause = field.default && !generated ? `DEFAULT ${field.default}` : "";
+    const value = generated ? undefined : defaultValue(field);
+    let defaultClause = value === undefined ? "" : `DEFAULT ${value}`;
 
     if (autoIncrement) {
       const base = field.type.replace(/\(.*\)/, "").trim().toUpperCase();

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseSQLWithType } from "../../src/sql/sql-import";
 import { exportDiagramToSQL } from "../../src/sql-export";
+import { parsePrismaSchema } from "../../src/prisma/prisma-parser";
 
 const PG_SQL = `
 CREATE TABLE users (
@@ -73,5 +74,40 @@ CREATE TABLE tokens (
 
     // SERIAL should become INT AUTO_INCREMENT
     expect(mysqlOutput).toContain("INT AUTO_INCREMENT");
+  });
+});
+
+describe("defaults in the exported SQL", () => {
+  const sql = `CREATE TABLE t (
+    id INT PRIMARY KEY,
+    status VARCHAR(20) DEFAULT 'active',
+    note TEXT DEFAULT 'it''s; new',
+    word TEXT DEFAULT 'user name',
+    empty TEXT DEFAULT '',
+    born DATE DEFAULT '2024-01-31',
+    n INT DEFAULT -3,
+    ratio DECIMAL(4,2) DEFAULT 0.5,
+    yes BOOLEAN DEFAULT true,
+    nothing TEXT DEFAULT NULL,
+    code VARCHAR(4) DEFAULT '007',
+    who TEXT DEFAULT 'user',
+    made TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    seen TIMESTAMP DEFAULT now()
+  );`;
+
+  it.each(["postgresql", "mysql", "sqlite"] as const)("quotes texts, and only them (%s)", (type) => {
+    const exported = exportDiagramToSQL(parseSQLWithType(sql, type), type);
+    const written = [...exported.matchAll(/^ {2}\W(\w+)\W .* DEFAULT (.*?),?$/gm)].map((m) => [m[1], m[2]!.toLowerCase()]);
+    expect(Object.fromEntries(written)).toEqual({
+      status: "'active'", note: "'it''s; new'", word: "'user name'", empty: "''", born: "'2024-01-31'",
+      n: "-3", ratio: "0.5", yes: "true", nothing: "null", code: "'007'", who: "'user'", made: "current_timestamp", seen: "now()",
+    });
+  });
+
+  it("quotes the text and enum defaults of a Prisma schema", () => {
+    const exported = exportDiagramToSQL(parsePrismaSchema(`enum Role {\n  USER\n}\nmodel A {\n  id String @id @default(uuid())\n  name String @default("new one")\n  role Role @default(USER)\n}`), "postgresql");
+    expect(exported).toContain("DEFAULT 'new one'");
+    expect(exported).toContain("DEFAULT 'USER'");
+    expect(exported).toContain("DEFAULT uuid()");
   });
 });
