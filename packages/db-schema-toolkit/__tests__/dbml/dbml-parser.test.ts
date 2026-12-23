@@ -333,3 +333,32 @@ describe("parseDBMLSchema", () => {
     expect(fkNames).toEqual(["editor_id", "id", "user_id"]);
   });
 });
+
+describe("DBML indexes", () => {
+  it("are read, with the key of several columns", () => {
+    const [table] = parseDBMLSchema(`
+Table merchants {
+  id int
+  country_code varchar(2)
+  name varchar [note: 'x']
+  made timestamp
+
+  indexes {
+    (id, country_code) [pk]
+    name
+    made [name: 'made_index', note: 'by date']
+    (country_code, name) [unique, name: 'one_name']
+    country_code [type: hash, unique]
+    (id, \`lower(name)\`)
+    \`now()\`
+  }
+}`).tables;
+    expect(table!.indexes.map(({ name, columns, unique }) => [name, columns, unique])).toEqual([
+      ["idx_merchants_name", ["name"], false],
+      ["made_index", ["made"], false],
+      ["one_name", ["country_code", "name"], true],
+      ["uq_merchants_country_code", ["country_code"], true],
+    ]);
+    expect(table!.fields.map((f) => [f.primaryKey, f.nullable, f.unique])).toEqual([[true, false, false], [true, false, true], [false, true, false], [false, true, false]]);
+  });
+});

@@ -1,5 +1,5 @@
 import type { Diagram, Cardinality } from "../domain";
-import type { ParsedColumn, ParsedRelationship, ReferentialActions } from "../parsing/types";
+import type { ParsedColumn, ParsedIndex, ParsedRelationship, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
 import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
@@ -28,6 +28,7 @@ interface DBMLTable {
   alias?: string;
   schema?: string;
   columns: DBMLColumn[];
+  indexes: ParsedIndex[];
 }
 
 interface DBMLRef extends ReferentialActions {
@@ -85,7 +86,7 @@ export function parseDBMLSchema(content: string, name?: string): Diagram {
     name: dt.name,
     schema: dt.schema,
     columns: dbmlColumnsToShared(dt.columns, resolveTable),
-    indexes: [] as { name: string; columns: string[]; unique: boolean }[],
+    indexes: dt.indexes,
     isView: false,
   }));
 
@@ -163,11 +164,13 @@ function extractTables(content: string): DBMLTable[] {
     const body = extractBraceBlock(content, startIdx);
     if (!body) continue;
 
+    const { columns, indexLines } = parseDBMLColumns(body);
     tables.push({
       name: tableName,
       alias,
       schema,
-      columns: parseDBMLColumns(body),
+      columns,
+      indexes: parseIndexes(indexLines, tableName, columns),
     });
   }
 
@@ -176,7 +179,8 @@ function extractTables(content: string): DBMLTable[] {
 
 // ── Column parsing ─────────────────────────────────────────────────
 
-function parseDBMLColumns(body: string): DBMLColumn[] {
+function parseDBMLColumns(body: string): { columns: DBMLColumn[]; indexLines: string[] } {
+  const indexLines: string[] = [];
   const columns: DBMLColumn[] = [];
   const lines = body.split("\n");
 
@@ -199,6 +203,7 @@ function parseDBMLColumns(body: string): DBMLColumn[] {
         else if (ch === "}") braceDepth--;
       }
       if (braceDepth <= 0) inIndexesBlock = false;
+      else indexLines.push(line);
       continue;
     }
 
@@ -224,7 +229,31 @@ function parseDBMLColumns(body: string): DBMLColumn[] {
     });
   }
 
-  return columns;
+  return { columns, indexLines };
+}
+
+/**
+ * `(a, b) [unique, name: 'x']`, `a`; one with an expression is left out, it is not about columns alone.
+ * `(a, b) [pk]` is the key of the table.
+ */
+function parseIndexes(lines: string[], tableName: string, columns: DBMLColumn[]): ParsedIndex[] {
+  const indexes: ParsedIndex[] = [];
+  for (const line of lines) {
+    const [, list, attrs = ""] = /^(\([\w\s,]+\)|\w+)\s*(?:\[(.*)\])?$/.exec(line) ?? [];
+    if (!list) continue;
+    const names = list.replace(/[()]/g, "").split(",").map((name) => name.trim());
+    const settings = attrs.replace(/'[^']*'/g, "");
+    const unique = /\bunique\b/i.test(settings);
+    const own = columns.filter((column) => names.includes(column.name));
+    if (/\bpk\b/i.test(settings)) {
+      for (const column of own) { column.primaryKey = true; column.nullable = false; }
+      continue;
+    }
+    if (unique && own.length === 1 && names.length === 1) own[0]!.unique = true;
+    const name = /\bname\s*:\s*['"]([^'"]+)['"]/i.exec(attrs)?.[1];
+    indexes.push({ name: name ?? `${unique ? "uq" : "idx"}_${tableName}_${names.join("_")}`, columns: names, unique });
+  }
+  return indexes;
 }
 
 /** A type that is more than one word has quotes; the values of an enum keep their case. */
