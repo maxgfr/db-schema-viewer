@@ -1,4 +1,4 @@
-import type { Diagram, Cardinality } from "../domain";
+import type { Diagram, Cardinality, DBEnum } from "../domain";
 import type { ParsedColumn, ParsedIndex, ParsedRelationship, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
 import { optionActions } from "../parsing/referential-actions";
@@ -94,7 +94,7 @@ export function parseDBMLSchema(content: string, name?: string): Diagram {
   const allRefs = collectAllRefs(tables, standaloneRefs);
   const relationships = deduplicateRefs(allRefs, resolveTable);
 
-  return buildDiagram(parsedTables, relationships, "generic", name ?? "DBML Schema");
+  return buildDiagram(parsedTables, relationships, "generic", name ?? "DBML Schema", extractEnums(cleaned));
 }
 
 // ── Comment stripping ──────────────────────────────────────────────
@@ -175,6 +175,19 @@ function extractTables(content: string): DBMLTable[] {
   }
 
   return tables;
+}
+
+/** `Enum orders.status { … }`, with a value on each line: `new`, `"to pay" [note: 'x']`. */
+function extractEnums(content: string): DBEnum[] {
+  const enumRegex = /^[ \t]*Enum\s+(?:(\w+|"[^"]+")\s*\.\s*)?(\w+|"[^"]+")\s*\{/gim;
+  const bare = (name: string) => name.replace(/^"(.*)"$/, "$1");
+  const enums: DBEnum[] = [];
+  for (const match of content.matchAll(enumRegex)) {
+    const body = extractBraceBlock(content, match.index + match[0].length - 1) ?? "";
+    const values = Array.from(body.matchAll(/^\s*(\w+|"[^"]+")\s*(?:\[.*)?$/gm), ([, value]) => bare(value!));
+    if (values.length > 0) enums.push({ name: bare(match[2]!), ...(match[1] && { schema: bare(match[1]) }), values });
+  }
+  return enums;
 }
 
 // ── Column parsing ─────────────────────────────────────────────────

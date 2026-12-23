@@ -31,8 +31,10 @@ interface PrismaModel {
 }
 
 interface PrismaEnum {
-  name: string;
-  values: string[];
+  /** The name of the type in the database. */
+  dbName: string;
+  /** Each value, with its name in the database. */
+  values: Map<string, string>;
 }
 
 /**
@@ -53,7 +55,8 @@ export function parsePrismaSchema(content: string, name?: string): Diagram {
 
   const relationships = resolveRelationships(models);
 
-  return buildDiagram(parsedTables, relationships, databaseType, name ?? "Prisma Schema");
+  return buildDiagram(parsedTables, relationships, databaseType, name ?? "Prisma Schema",
+    [...enums.values()].filter((e) => e.values.size > 0).map((e) => ({ name: e.dbName, values: [...e.values.values()] })));
 }
 
 // ── Provider detection ─────────────────────────────────────────────
@@ -82,30 +85,23 @@ function detectPrismaProvider(content: string): DatabaseType {
 
 // ── Enum extraction ────────────────────────────────────────────────
 
-function extractEnums(content: string): PrismaEnum[] {
-  const enums: PrismaEnum[] = [];
-  const enumRegex = /enum\s+(\w+)\s*\{([^}]*)\}/g;
-
-  let match;
-  while ((match = enumRegex.exec(content)) !== null) {
-    const enumName = match[1]!;
-    const body = match[2]!;
-    const values = body
-      .split("\n")
-      .map((l) => l.replace(/\/\/.*$/, "").trim())
-      .filter((l) => l.length > 0 && !l.startsWith("//"));
-    enums.push({ name: enumName, values });
+function extractEnums(content: string): Map<string, PrismaEnum> {
+  const enums = new Map<string, PrismaEnum>();
+  for (const [, name, body] of content.replace(/\/\/.*$/gm, "").matchAll(/\benum\s+(\w+)\s*\{([^}]*)\}/g)) {
+    const values = body!.matchAll(/^\s*(\w+)(?:\s+@map\s*\(\s*"([^"]*)"\s*\))?/gm);
+    enums.set(name!, {
+      dbName: /@@map\s*\(\s*"(\w+)"\s*\)/.exec(body!)?.[1] ?? name!,
+      values: new Map(Array.from(values, ([, value, mapped]) => [value!, mapped ?? value!])),
+    });
   }
-
   return enums;
 }
 
 // ── Model extraction ───────────────────────────────────────────────
 
-function extractModels(content: string, enums: PrismaEnum[]): PrismaModel[] {
+function extractModels(content: string, enums: Map<string, PrismaEnum>): PrismaModel[] {
   const models: PrismaModel[] = [];
   const modelRegex = /model\s+(\w+)\s*\{/g;
-  const enumNames = new Set(enums.map((e) => e.name));
   const modelNames = new Set(
     Array.from(content.matchAll(/model\s+(\w+)\s*\{/g), (m) => m[1]!),
   );
@@ -117,7 +113,7 @@ function extractModels(content: string, enums: PrismaEnum[]): PrismaModel[] {
     const body = extractBraceBlock(content, startIdx);
     if (!body) continue;
 
-    const model = parseModelBody(modelName, body, enumNames, modelNames);
+    const model = parseModelBody(modelName, body, enums, modelNames);
     models.push(model);
   }
 
@@ -127,7 +123,7 @@ function extractModels(content: string, enums: PrismaEnum[]): PrismaModel[] {
 function parseModelBody(
   modelName: string,
   body: string,
-  enumNames: Set<string>,
+  enums: Map<string, PrismaEnum>,
   modelNames: Set<string>,
 ): PrismaModel {
   const fields: PrismaField[] = [];
@@ -175,8 +171,7 @@ function parseModelBody(
 
     const fieldName = fieldMatch[1]!;
     const fieldType = fieldMatch[2]!;
-    // A list of enums stays its enum: its values are not known here
-    const isList = !!fieldMatch[3] && !enumNames.has(fieldType);
+    const isList = !!fieldMatch[3];
     // Prisma makes the column of a list without NOT NULL
     const isOptional = !!fieldMatch[4] || isList;
     const attrs = fieldMatch[5] || "";
@@ -193,14 +188,16 @@ function parseModelBody(
 
     const isPK = /@id\b/.test(attrs);
     const isUnique = /@unique\b/.test(attrs);
-    const defaultValue = extractAttributeArgs(attrs, "default")?.trim() || undefined;
+    const enumValues = enums.get(fieldType)?.values;
+    const writtenDefault = extractAttributeArgs(attrs, "default")?.trim() || undefined;
+    const defaultValue = enumValues ? writtenDefault?.replace(/\w+/g, (value) => enumValues.get(value) ?? value) : writtenDefault;
 
     // Extract @map
     const fieldMapMatch = attrs.match(/@map\s*\(\s*["'](\w+)["']\s*\)/);
 
     fields.push({
       name: fieldName,
-      type: (nativeType(attrs) ?? mapPrismaType(fieldType, enumNames)) + (isList ? "[]" : ""),
+      type: (nativeType(attrs) ?? mapPrismaType(fieldType, enums)) + (isList ? "[]" : ""),
       isOptional,
       isPrimaryKey: isPK,
       isUnique,
@@ -417,8 +414,9 @@ function arrayLiteral(list: string): string {
   return list.replace(/^\[([\s\S]*)\]$/, (_, values: string) => `{${values.replace(/'/g, "''")}}`);
 }
 
-function mapPrismaType(type: string, enumNames: Set<string>): string {
-  if (enumNames.has(type)) return `ENUM(${type})`;
+function mapPrismaType(type: string, enums: Map<string, PrismaEnum>): string {
+  const enumType = enums.get(type);
+  if (enumType) return `ENUM(${enumType.dbName})`;
 
   const map: Record<string, string> = {
     String: "VARCHAR",

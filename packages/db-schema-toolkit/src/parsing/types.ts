@@ -1,4 +1,4 @@
-import type { Cardinality, DBCheck, ReferentialAction } from "../domain";
+import type { Cardinality, DBCheck, DBEnum, ReferentialAction } from "../domain";
 
 /** The actions a foreign key states; absent when it states none. */
 export interface ReferentialActions {
@@ -56,6 +56,7 @@ export interface ParsedRelationship extends ReferentialActions {
 export interface ParseResult {
   tables: ParsedTable[];
   relationships: ParsedRelationship[];
+  enums?: DBEnum[];
   /** Statements that describe the schema and could not be read, or only in part. */
   unread?: string[];
 }

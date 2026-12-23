@@ -291,7 +291,7 @@ function readType(text: string): string {
 }
 
 /** A default that is one text, one number, one word or one call, with its cast. */
-const DEFAULT = /(?<!\b(?:BY|SET)\s+)\bDEFAULT\s+('(?:[^']|'')*'|-?[\d.]+|[\w.]+(?:\s*\([^()]*\))?)((?:\s*::\s*[\w.]+(?:\s*\[\])*)*)/i;
+const DEFAULT = /(?<!\b(?:BY|SET)\s+)\bDEFAULT\s+('(?:[^']|'')*'|-?[\d.]+|[\w.]+(?:\s*\([^()]*\))?)((?:\s*::\s*(?:(?:"[^"]+"|\w+)\.)*(?:"[^"]+"|\w+)(?:\s*\[\])*)*)/i;
 const NUMBERED = /\b(?:AUTO_?INCREMENT|IDENTITY)\b/i;
 
 function readDefault(modifiers: string): string | undefined {

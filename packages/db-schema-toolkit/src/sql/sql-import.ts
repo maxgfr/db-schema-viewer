@@ -79,5 +79,6 @@ export function parseSQLWithType(
     parseResult.relationships,
     databaseType,
     name,
+    parseResult.enums,
   );
 }

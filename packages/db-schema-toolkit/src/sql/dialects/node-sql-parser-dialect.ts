@@ -3,8 +3,9 @@ import sqlParser from "node-sql-parser";
 
 const { Parser } = sqlParser;
 const exprParser = new Parser();
-import type { DatabaseType, DBCheck } from "../../domain";
+import type { DatabaseType, DBCheck, DBEnum } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedIndex, ParsedRelationship, ReferentialActions } from "../../parsing/types";
+import { readEnumTypes } from "../../parsing/enum-types";
 import { referentialActions } from "../../parsing/referential-actions";
 import { addIndex } from "../add-index";
 import { droppedTables, parseWithRegex, takeChecks } from "./regex-dialect";
@@ -135,15 +136,16 @@ function preprocessStatement(stmt: string, dbType: DatabaseType): string | null 
   return processed.length > 0 ? processed : null;
 }
 
-function preprocessSQL(sql: string, dbType: DatabaseType): { statements: string[]; unread: string[] } {
+function preprocessSQL(sql: string, dbType: DatabaseType): { statements: string[]; unread: string[]; enums: DBEnum[] } {
   const statements: string[] = [];
   const unread: string[] = [];
-  for (const stmt of splitSQLStatements(stripSQLComments(sql.replace(PSQL_LINES, "").replace(NOT_ENFORCED_COMMENT, "$1")))) {
+  const written = splitSQLStatements(stripSQLComments(sql.replace(PSQL_LINES, "").replace(NOT_ENFORCED_COMMENT, "$1")));
+  for (const stmt of written) {
     const processed = preprocessStatement(stmt, dbType);
     if (processed !== null) statements.push(processed);
     else if (describesStructure(stmt)) unread.push(stmt);
   }
-  return { statements, unread };
+  return { statements, unread, enums: readEnumTypes(written) };
 }
 
 function extractTableName(tableObj: any): string {
@@ -280,7 +282,7 @@ export function parseWithNodeSqlParser(
   dialect: string,
   dbType: DatabaseType
 ): ParseResult {
-  const { statements, unread } = preprocessSQL(sql, dbType);
+  const { statements, unread, enums } = preprocessSQL(sql, dbType);
   const parser = new Parser();
 
   const tables: ParsedTable[] = [];
@@ -349,7 +351,7 @@ export function parseWithNodeSqlParser(
     if (checks.length > 0 && !addChecks(findTable(tables, checked!.name, checked!.schema), checks) && unread.at(-1) !== stmt) unread.push(stmt);
   }
 
-  return { tables, relationships, unread };
+  return { tables, relationships, unread, enums };
 }
 
 /** The table that a statement names. Names are compared as written first, then without their case. */

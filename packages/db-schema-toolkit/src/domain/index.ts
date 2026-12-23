@@ -104,12 +104,22 @@ export const DBRelationship = z.object({
 });
 export type DBRelationship = z.infer<typeof DBRelationship>;
 
+/** A type that is a list of values, as PostgreSQL makes with CREATE TYPE ... AS ENUM. A column refers to it by its name. */
+export const DBEnum = z.object({
+  name: z.string(),
+  schema: z.string().optional(),
+  values: z.array(z.string()),
+});
+export type DBEnum = z.infer<typeof DBEnum>;
+
 export const Diagram = z.object({
   id: z.string(),
   name: z.string(),
   databaseType: DatabaseType,
   tables: z.array(DBTable),
   relationships: z.array(DBRelationship),
+  /** Absent when there is none, and in what was saved before they were kept. */
+  enums: z.array(DBEnum).optional(),
   createdAt: z.string(),
   updatedAt: z.string().optional(),
   /** Original schema source code (SQL, Drizzle, Prisma, etc.) — preserved for "View Source". */

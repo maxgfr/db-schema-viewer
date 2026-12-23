@@ -1,4 +1,5 @@
-import type { Diagram } from "../domain";
+import type { DBEnum, Diagram } from "../domain";
+import { enumOfType, withoutCast } from "../parsing/enum-types";
 import { isGeneratedMarker, statedActions } from "./column-utils";
 
 /**
@@ -8,6 +9,10 @@ import { isGeneratedMarker, statedActions } from "./column-utils";
 export function exportDiagramToDBML(diagram: Diagram): string {
   const lines: string[] = [];
 
+  for (const type of diagram.enums ?? []) {
+    lines.push(`Enum ${enumName(type)} {`, ...type.values.map((value) => `  ${plainOrQuoted(value)}`), "}", "");
+  }
+
   for (const table of diagram.tables) {
     // DBML has no view syntax: views are emitted as a fully commented block.
     const start = lines.length;
@@ -16,8 +21,9 @@ export function exportDiagramToDBML(diagram: Diagram): string {
     lines.push(`${keyword} ${schemaPrefix}${table.name} {`);
 
     for (const field of table.fields) {
-      const type = dbmlType(field.type || "varchar");
-      const attrs = buildAttributes(field);
+      const found = enumOfType(field.type, diagram);
+      const type = found ? enumName(found.type) + found.array : dbmlType(field.type || "varchar");
+      const attrs = buildAttributes(found ? { ...field, default: withoutCast(field.default) } : field);
       const attrStr = attrs.length > 0 ? ` [${attrs.join(", ")}]` : "";
       lines.push(`  ${field.name} ${type}${attrStr}`);
     }
@@ -108,6 +114,15 @@ function buildAttributes(field: {
   if (field.comment) attrs.push(`note: ${dbmlString(field.comment)}`);
 
   return attrs;
+}
+
+/** Between quotes when it is not a word. DBML has no way to write a quote in it. */
+function plainOrQuoted(name: string): string {
+  return /^\w+$/.test(name) ? name : `"${name.replace(/"/g, "'")}"`;
+}
+
+function enumName(type: DBEnum): string {
+  return `${type.schema ? `${plainOrQuoted(type.schema)}.` : ""}${plainOrQuoted(type.name)}`;
 }
 
 /** A type of several words, or with texts in it, is written between quotes. */

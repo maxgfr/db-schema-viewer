@@ -1,6 +1,7 @@
 import type {
   DatabaseType,
   Diagram,
+  DBEnum,
   DBTable,
   DBField,
   DBIndex,
@@ -27,6 +28,7 @@ export function buildDiagram(
   parsedRelationships: ParsedRelationship[],
   databaseType: DatabaseType,
   name?: string,
+  enums?: DBEnum[],
 ): Diagram {
   const tables: DBTable[] = parsedTables.map((pt, index) => {
     const fields: DBField[] = pt.columns.map((col) => ({
@@ -74,6 +76,7 @@ export function buildDiagram(
     databaseType,
     tables,
     relationships,
+    ...(enums?.length && { enums }),
     createdAt: new Date().toISOString(),
   };
 }

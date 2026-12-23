@@ -1,4 +1,4 @@
-import type { Diagram, DatabaseType } from "../domain";
+import type { Diagram, DatabaseType, DBEnum } from "../domain";
 import type { ParsedColumn, ParsedRelationship, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
 import { optionActions } from "../parsing/referential-actions";
@@ -82,7 +82,8 @@ export function parseDrizzleSchema(content: string, name?: string): Diagram {
     isView: false,
   }));
 
-  return buildDiagram(parsedTables, relationships, databaseType, name ?? "Drizzle Schema");
+  return buildDiagram(parsedTables, relationships, databaseType, name ?? "Drizzle Schema",
+    [...enumMap.values()].filter((e) => e.values.length > 0));
 }
 
 // ── SQL column names ──────────────────────────────────────────────
@@ -159,12 +160,13 @@ function drizzleDialectToDBType(dialect: DrizzleDialect): DatabaseType {
 
 // ── Enum extraction ────────────────────────────────────────────────
 
-function extractPgEnums(content: string): Map<string, string> {
-  const enums = new Map<string, string>();
-  const enumRegex = /(?:export\s+)?const\s+(\w+)\s*=\s*pgEnum\s*\(\s*["'`]([^"'`]+)["'`]/g;
-  let match;
-  while ((match = enumRegex.exec(content)) !== null) {
-    enums.set(match[1]!, match[2]!);
+/** Each `pgEnum`, by the name of its variable. */
+function extractPgEnums(content: string): Map<string, DBEnum> {
+  const enums = new Map<string, DBEnum>();
+  const enumRegex = /(?:export\s+)?const\s+(\w+)\s*=\s*pgEnum\s*\(\s*["'`]([^"'`]+)["'`]\s*(?:,\s*\[([^\]]*)\])?/g;
+  for (const [, variable, name, list = ""] of content.matchAll(enumRegex)) {
+    const values = Array.from(list.matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`/g), ([, a, b, c]) => a ?? b ?? c ?? "");
+    enums.set(variable!, { name: name!, values });
   }
   return enums;
 }
@@ -174,7 +176,7 @@ function extractPgEnums(content: string): Map<string, string> {
 function extractDrizzleTables(
   content: string,
   tables: DrizzleTable[],
-  enumMap: Map<string, string>,
+  enumMap: Map<string, DBEnum>,
 ): ColumnRef[] {
   const columnRefs: ColumnRef[] = [];
 
@@ -199,7 +201,7 @@ function extractDrizzleTables(
 
     const { columns, refs } = callbackParam
       ? parseDrizzleCallbackColumns(body, callbackParam, enumMap)
-      : parseDrizzleColumns(body);
+      : parseDrizzleColumns(body, enumMap);
     for (const ref of refs) {
       columnRefs.push({ sourceTableName: tableName, ...ref });
     }
@@ -389,7 +391,7 @@ function buildColumn(
 
   const column: ParsedColumn = {
     name: fieldName,
-    type: mapDrizzleType(typeFn),
+    type: mapDrizzleType(typeFn) + "[]".repeat(calls.filter((c) => c.name === "array").length),
     primaryKey: isPK,
     unique: has("unique"),
     nullable: !has("notNull") && !isPK,
@@ -412,7 +414,7 @@ function buildColumn(
 
 // ── Column parsing (object syntax) ────────────────────────────────
 
-function parseDrizzleColumns(body: string): {
+function parseDrizzleColumns(body: string, enumMap: Map<string, DBEnum>): {
   columns: ParsedColumn[];
   refs: ColumnTarget[];
 } {
@@ -424,7 +426,7 @@ function parseDrizzleColumns(body: string): {
   let match;
   while ((match = colStartRegex.exec(body)) !== null) {
     const fieldName = match[1]!;
-    const typeFn = match[2]!;
+    const typeFn = enumMap.get(match[2]!)?.name ?? match[2]!;
     const typeOpenIdx = match.index + match[0].length - 1;
 
     const built = buildColumn(fieldName, typeFn, body, typeOpenIdx);
@@ -467,7 +469,7 @@ function splitAtTopLevelCommas(body: string): string[] {
 function parseDrizzleCallbackColumns(
   body: string,
   paramName: string,
-  enumMap: Map<string, string>,
+  enumMap: Map<string, DBEnum>,
 ): {
   columns: ParsedColumn[];
   refs: ColumnTarget[];
@@ -497,10 +499,7 @@ function parseDrizzleCallbackColumns(
 
     let typeFn = typeMatch[1]!;
     if (!callbackMatch) {
-      const enumName = enumMap.get(typeFn);
-      if (enumName) {
-        typeFn = enumName;
-      }
+      typeFn = enumMap.get(typeFn)?.name ?? typeFn;
     }
 
     if (SKIPPED_TYPE_FNS.includes(typeFn)) {
