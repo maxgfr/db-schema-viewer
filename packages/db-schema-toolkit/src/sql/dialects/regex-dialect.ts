@@ -1,4 +1,4 @@
-import type { DatabaseType } from "../../domain";
+import type { DatabaseType, DBCheck } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedRelationship } from "../../parsing/types";
 import { sqlActions } from "../../parsing/referential-actions";
 
@@ -34,7 +34,7 @@ export function parseWithRegex(sql: string, _dbType: DatabaseType): ParseResult 
     if (closeIndex === -1) continue;
 
     const { name: tableName, schema } = splitQualifiedName(match[1]!);
-    const body = sql.slice(openIndex + 1, closeIndex);
+    const { body, checks } = cutChecks(sql.slice(openIndex + 1, closeIndex));
     createTableRegex.lastIndex = closeIndex + 1;
 
     const columns = parseColumns(body);
@@ -46,6 +46,7 @@ export function parseWithRegex(sql: string, _dbType: DatabaseType): ParseResult 
       schema,
       columns,
       indexes: [],
+      checks,
       isView: false,
     });
   }
@@ -142,7 +143,7 @@ function isQuote(char: string | undefined): boolean {
 }
 
 /** Index of the `)` matching the `(` at `openIndex`, or -1 when unbalanced. */
-function findClosingParen(text: string, openIndex: number): number {
+export function findClosingParen(text: string, openIndex: number): number {
   let depth = 0;
   let i = openIndex;
   while (i < text.length) {
@@ -159,6 +160,84 @@ function findClosingParen(text: string, openIndex: number): number {
     i++;
   }
   return -1;
+}
+
+const CHECK = new RegExp(String.raw`(?:\bCONSTRAINT\s+(?:(${IDENT})\s+)?)?\bCHECK\s*(?=\()`, "iy");
+const CHECK_OPTIONS = /(?:\s+(?:NO\s+INHERIT|NOT\s+VALID|(?:NOT\s+)?ENFORCED))*/iy;
+/** ClickHouse writes no parentheses, or some that end before the expression does. */
+const BARE_CHECK = new RegExp(String.raw`^(?:ADD\s+)?CONSTRAINT\s+(${IDENT})\s+CHECK\b\s*(\S[\s\S]*)$`, "i");
+/** All that is left of a check that stood alone, in a table or in an ALTER TABLE. */
+const NOTHING_ELSE = /^(?:(?:WITH\s+(?:NO)?CHECK\s+)?ADD)?$/i;
+
+/** Takes the checks out of one column, one constraint or one action of an ALTER TABLE. */
+function cutPartChecks(part: string): { rest: string; checks: DBCheck[] } {
+  const checks: DBCheck[] = [];
+  let rest = "";
+  let start = 0;
+  let depth = 0;
+  let i = 0;
+  while (i < part.length) {
+    const char = part[i]!;
+    if (isQuote(char)) {
+      i = skipQuoted(part, i);
+      continue;
+    }
+    if (char === "(") depth++;
+    if (char === ")") depth--;
+    CHECK.lastIndex = i;
+    const head = depth === 0 && /c/i.test(char) ? CHECK.exec(part) : null;
+    const close = head ? findClosingParen(part, CHECK.lastIndex) : -1;
+    if (!head || close === -1) {
+      i++;
+      continue;
+    }
+    CHECK_OPTIONS.lastIndex = close + 1;
+    // MySQL does nothing with a check that is NOT ENFORCED: exported, it could refuse rows
+    if (!/NOT\s+ENFORCED/i.test(CHECK_OPTIONS.exec(part)![0])) {
+      checks.push(toCheck(head[1], part.slice(CHECK.lastIndex + 1, close)));
+    }
+    rest += part.slice(start, i);
+    start = i = CHECK_OPTIONS.lastIndex;
+  }
+  rest = (rest + part.slice(start)).trim();
+  const bare = NOTHING_ELSE.test(rest) ? null : BARE_CHECK.exec(part);
+  return bare ? { rest: "", checks: [toCheck(bare[1], bare[2]!)] } : { rest, checks };
+}
+
+function toCheck(name: string | undefined, expression: string): DBCheck {
+  return { ...(name && { name: unquote(name) }), expression: expression.trim() };
+}
+
+/** Takes the checks out of what a CREATE TABLE has between its parentheses, or an ALTER TABLE after the name. */
+function cutChecks(body: string): { body: string; checks: DBCheck[]; cut: boolean } {
+  if (!/\bCHECK\b/i.test(body)) return { body, checks: [], cut: false };
+  const parts = splitTopLevel(body);
+  const read = parts.map(cutPartChecks);
+  if (read.every(({ rest }, i) => rest === parts[i])) return { body, checks: [], cut: false };
+  const others = read.map(({ rest }) => rest).filter((rest) => !NOTHING_ELSE.test(rest));
+  return { body: others.join(",\n"), checks: read.flatMap(({ checks }) => checks), cut: true };
+}
+
+const CREATE_HEAD = new RegExp(String.raw`^CREATE\s+(?:\w+\s+){0,3}TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(${QUALIFIED})\s*(?=\()`, "i");
+const ALTER_HEAD = new RegExp(String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(${QUALIFIED})\s+`, "i");
+
+/**
+ * The checks that a statement gives to a table, and the statement without them: a parser
+ * needs none of what they can hold. Empty when there was nothing else.
+ */
+export function takeChecks(stmt: string): { sql: string; checks: DBCheck[]; table?: { name: string; schema?: string } } {
+  const create = CREATE_HEAD.exec(stmt);
+  const head = create ?? ALTER_HEAD.exec(stmt);
+  if (!head) return { sql: stmt, checks: [] };
+  const start = create ? head[0].length + 1 : head[0].length;
+  const end = create ? findClosingParen(stmt, start - 1) : stmt.length;
+  const { body, checks, cut } = cutChecks(stmt.slice(start, end));
+  if (end === -1 || !cut) return { sql: stmt, checks: [] };
+  return {
+    sql: body || create ? stmt.slice(0, start) + body + stmt.slice(end) : "",
+    checks,
+    table: splitQualifiedName(head[1]!),
+  };
 }
 
 const GENERIC_TYPE = /\b(?:STRUCT|ARRAY|MAP|RANGE)\s*$/i;

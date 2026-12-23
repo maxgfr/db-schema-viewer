@@ -3,10 +3,10 @@ import sqlParser from "node-sql-parser";
 
 const { Parser } = sqlParser;
 const exprParser = new Parser();
-import type { DatabaseType } from "../../domain";
+import type { DatabaseType, DBCheck } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedIndex, ParsedRelationship, ReferentialActions } from "../../parsing/types";
 import { referentialActions } from "../../parsing/referential-actions";
-import { droppedTables, parseWithRegex } from "./regex-dialect";
+import { droppedTables, parseWithRegex, takeChecks } from "./regex-dialect";
 
 
 /** Statements node-sql-parser can't handle and that carry no table structure. */
@@ -27,7 +27,7 @@ const NO_STRUCTURE = new RegExp([
   String.raw`^ALTER\s+(?!TABLE\b)`,
 ].join("|"), "i");
 
-/** Changes that a diagram shows, unlike OWNER TO, ENABLE ROW LEVEL SECURITY, SET DEFAULT, ADD CHECK... */
+/** Changes that a diagram shows, unlike OWNER TO, ENABLE ROW LEVEL SECURITY, SET DEFAULT... The checks are read apart. */
 const ALTERS_STRUCTURE = new RegExp([
   String.raw`\bADD\s+(?!(?:CONSTRAINT\s+(?:"[^"]*"|\`[^\`]*\`|\S+)\s+)?CHECK\b|GENERATED\b|PARTITION\b)`,
   String.raw`\bDROP\s+(?!DEFAULT\b|IDENTITY\b|EXPRESSION\b|CHECK\b|PARTITION\b)`,
@@ -49,6 +49,12 @@ export function describesStructure(stmt: string): boolean {
 
 /** Rows and `\` commands that pg_dump writes between the statements: a quote in them would hide what follows. */
 const PSQL_LINES = /^COPY\s[^;]*\bFROM\s+stdin\b[^;]*;[\s\S]*?^\\\.$|^\\.*$/gim;
+
+/** How mysqldump says that a check is not applied. */
+const NOT_ENFORCED_COMMENT = /\/\*!\d+\s+(NOT\s+ENFORCED)\s*\*\//gi;
+
+/** The parser does not take the end of it in an ALTER TABLE. */
+const DROP_IF_EXISTS = /\b(DROP\s+CONSTRAINT\s+)IF\s+EXISTS\s+/gi;
 
 const DOLLAR_QUOTE = /^(?:\$\$|\$[A-Za-z_]\w*\$)/;
 
@@ -131,7 +137,7 @@ function preprocessStatement(stmt: string, dbType: DatabaseType): string | null 
 function preprocessSQL(sql: string, dbType: DatabaseType): { statements: string[]; unread: string[] } {
   const statements: string[] = [];
   const unread: string[] = [];
-  for (const stmt of splitSQLStatements(stripSQLComments(sql.replace(PSQL_LINES, "")))) {
+  for (const stmt of splitSQLStatements(stripSQLComments(sql.replace(PSQL_LINES, "").replace(NOT_ENFORCED_COMMENT, "$1")))) {
     const processed = preprocessStatement(stmt, dbType);
     if (processed !== null) statements.push(processed);
     else if (describesStructure(stmt)) unread.push(stmt);
@@ -286,8 +292,9 @@ export function parseWithNodeSqlParser(
       for (const { name, schema } of dropped) dropTable(findTable(tables, name, schema), tables, relationships);
       continue;
     }
+    const { sql: rest, checks, table: checked } = takeChecks(stmt);
     try {
-      const ast = parser.astify(`${stmt};`, {
+      const ast = rest && parser.astify(`${rest.replace(DROP_IF_EXISTS, "$1")};`, {
         database: dialect,
       });
 
@@ -326,9 +333,9 @@ export function parseWithNodeSqlParser(
       }
     } catch {
       // Statement couldn't be parsed - try regex fallback for this statement
-      const fallbackTable = tryRegexFallback(stmt);
+      const fallbackTable = tryRegexFallback(rest);
       // It only knows plain names: "Order Details", [Unit Price] or "détails" would be lost, or cut to "Order"
-      const quoted = CREATE_TABLE.test(stmt) ? parseWithRegex(stmt, dbType) : undefined;
+      const quoted = CREATE_TABLE.test(rest) ? parseWithRegex(rest, dbType) : undefined;
       if (quoted?.tables[0] && (quoted.tables.length > 1 || quoted.tables[0].columns.length >= (fallbackTable?.columns.length ?? 0))) {
         tables.push(...quoted.tables);
         relationships.push(...quoted.relationships, ...quoted.tables.flatMap(inlineRelationships));
@@ -338,6 +345,7 @@ export function parseWithNodeSqlParser(
         unread.push(stmt);
       }
     }
+    if (checks.length > 0 && !addChecks(findTable(tables, checked!.name, checked!.schema), checks) && unread.at(-1) !== stmt) unread.push(stmt);
   }
 
   return { tables, relationships, unread };
@@ -379,6 +387,26 @@ function addIndex(table: ParsedTable | undefined, name: string | undefined, name
     if (unique && columns.length === 1) columns[0]!.unique = true;
   }
   return true;
+}
+
+/** False when there is no such table. */
+function addChecks(table: ParsedTable | undefined, checks: DBCheck[]): boolean {
+  if (!table) return false;
+  const known = table.checks ??= [];
+  for (const check of checks) {
+    // Two checks cannot have the same name: the first one was dropped, in a way that was not read
+    const same = known.findIndex((other) => (check.name ? other.name === check.name : !other.name && other.expression === check.expression));
+    if (same === -1) known.push(check);
+    else known[same] = check;
+  }
+  return true;
+}
+
+/** False when the table has no check of that name: the constraint is of another kind. */
+function dropCheck(table: ParsedTable | undefined, name: string | undefined): boolean {
+  const index = table?.checks?.findIndex((check) => check.name !== undefined && check.name.toLowerCase() === name?.toLowerCase()) ?? -1;
+  if (index !== -1) table!.checks!.splice(index, 1);
+  return index !== -1;
 }
 
 /** False when the table has no such index. */
@@ -552,6 +580,8 @@ function applyAlterTable(
       if (!addIndex(table, expr.index, names, false)) complete = false;
     } else if (expr.resource === "index" && expr.action === "drop") {
       if (!table || !dropIndex(table, expr.index)) complete = false;
+    } else if (expr.resource === "constraint" && expr.action === "drop") {
+      if (!dropCheck(table, expr.constraint)) complete = false;
     } else if (!TABLE_OPTIONS.has(expr.resource)) {
       complete = false;
     }

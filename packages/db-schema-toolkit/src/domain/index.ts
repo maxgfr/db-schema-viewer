@@ -71,12 +71,21 @@ export const DBIndex = z.object({
 });
 export type DBIndex = z.infer<typeof DBIndex>;
 
+/** What each row must satisfy, as the source wrote it, without the parentheses around it. */
+export const DBCheck = z.object({
+  name: z.string().optional(),
+  expression: z.string(),
+});
+export type DBCheck = z.infer<typeof DBCheck>;
+
 export const DBTable = z.object({
   id: z.string(),
   name: z.string(),
   schema: z.string().optional(),
   fields: z.array(DBField),
   indexes: z.array(DBIndex).default([]),
+  /** Those of the columns too. Absent when there is none, and in what was saved before they were kept. */
+  checks: z.array(DBCheck).optional(),
   x: z.number().default(0),
   y: z.number().default(0),
   color: z.string().optional(),

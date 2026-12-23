@@ -38,6 +38,15 @@ describe("project persistence", () => {
     const written = createProject({ ...diagram, sourceContent: "CREATE TABLE a(id INT);\nINSERT INTO a VALUES (1);" });
     expect(parseProject(JSON.stringify(written))).toEqual(written);
   });
+  it("keeps the checks of a table, and opens a file saved before there were any", async () => {
+    const table = { id: "t", name: "t", fields: [], indexes: [], x: 0, y: 0, isView: false };
+    const old = createProject({ ...diagram, tables: [table] });
+    expect(parseProject(JSON.stringify(old))).toEqual(old);
+    const project = createProject({ ...diagram, tables: [{ ...table, checks: [{ name: "positive", expression: "price > 0" }, { expression: "a <> ')'" }] }] });
+    expect(parseProject(serializeProject(project))).toEqual(project);
+    await saveProject(project);
+    expect(await loadProject(diagram.id)).toEqual(project);
+  });
   it("reads a diagram saved before projects had a version, and upgrades it on save", async () => {
     localStorage.setItem("db-schema-viewer-diagram-project", JSON.stringify(diagram));
     expect(await loadProject("project")).toEqual(createProject(diagram));

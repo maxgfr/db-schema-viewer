@@ -74,7 +74,7 @@ db-schema-toolkit analyze schema.sql --fail-under 70
 db-schema-toolkit diff <file1> <file2> [--json] [--output <file>]
 ```
 
-Shows added/removed tables, added/removed/modified fields, added/removed indexes, and relationship changes.
+Shows added/removed tables, added/removed/modified fields, added/removed indexes and checks, and relationship changes.
 
 Examples:
 ```bash

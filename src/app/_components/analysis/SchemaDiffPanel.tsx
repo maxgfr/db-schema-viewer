@@ -92,6 +92,21 @@ function TableDiffCard({ diff }: { diff: TableDiff }) {
           ))}
         </div>
       )}
+
+      {[...diff.addedChecks, ...diff.removedChecks].length > 0 && (
+        <div className="mt-2 space-y-1 font-mono">
+          {diff.addedChecks.map((check) => (
+            <div key={`+${check}`} className="ml-4 flex items-center gap-2 text-xs text-emerald-400">
+              <Plus className="h-3 w-3 shrink-0" /> {check}
+            </div>
+          ))}
+          {diff.removedChecks.map((check) => (
+            <div key={`-${check}`} className="ml-4 flex items-center gap-2 text-xs text-red-400">
+              <Minus className="h-3 w-3 shrink-0" /> {check}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -165,6 +180,8 @@ export function SchemaDiffPanel({ currentDiagram, onClose }: SchemaDiffPanelProp
           parts.push(`  changed ${f.fieldName}: ${f.changes.map((c) => `${c.property} ${c.oldValue || "(none)"} -> ${c.newValue || "(none)"}`).join("; ")}`);
         if (t.addedIndexes.length > 0) parts.push(`  added indexes: ${t.addedIndexes.join(", ")}`);
         if (t.removedIndexes.length > 0) parts.push(`  removed indexes: ${t.removedIndexes.join(", ")}`);
+        if (t.addedChecks.length > 0) parts.push(`  added checks: ${t.addedChecks.join(", ")}`);
+        if (t.removedChecks.length > 0) parts.push(`  removed checks: ${t.removedChecks.join(", ")}`);
         return parts.join("\n");
       }),
       ...diff.addedRelationships.map((r) => `Added relationship: ${r.sourceTable}.${r.sourceField} -> ${r.targetTable}.${r.targetField} (${r.cardinality})`),

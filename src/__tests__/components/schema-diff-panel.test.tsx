@@ -43,3 +43,13 @@ it("does not call two schemas identical when a part of one was not read", async 
   expect(screen.getAllByText(IDENTICAL).length).toBeGreaterThan(0);
   expect(toast.success).toHaveBeenCalledWith(IDENTICAL);
 });
+
+it("shows a check that changed", async () => {
+  const withCheck = (check: string) => parseSQLWithType(`CREATE TABLE users (id INT PRIMARY KEY, age INT CHECK (${check}));`, "postgresql");
+  vi.mocked(parseSchemaInput).mockImplementationOnce(async () => createProject(withCheck("age > 21")));
+  render(<I18nProvider><SchemaDiffPanel currentDiagram={withCheck("age > 18")} onClose={() => {}} /></I18nProvider>);
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(["x"], "schema.sql")] } });
+  expect(await screen.findByText("CHECK (age > 21)")).toBeInTheDocument();
+  expect(screen.getByText("CHECK (age > 18)")).toBeInTheDocument();
+  expect(screen.queryByText(IDENTICAL)).not.toBeInTheDocument();
+});

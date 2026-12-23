@@ -1,5 +1,6 @@
 import type { Diagram, DBTable, DBField, DatabaseType } from "../domain";
 import { arrayDefault, arrayDimensions, baseType, elementType, enumValues, isGeneratedMarker, isIntegerType, isUnsigned } from "../export/column-utils";
+import { checkExpression } from "./checks";
 
 const TYPE_MAP: Record<string, Partial<Record<DatabaseType, string>>> = {
   serial: { mysql: "INT AUTO_INCREMENT", sqlite: "INTEGER", bigquery: "INT64" },
@@ -257,7 +258,29 @@ function columnType(field: DBField, targetDb: DatabaseType): string {
   return mapType(field.type, targetDb);
 }
 
-function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: DatabaseType): string {
+/** The checks that the target takes, and the others as a comment: they are not lost without a word. */
+function generateChecks(table: DBTable, diagram: Diagram, targetDb: DatabaseType, taken: Set<string>): { clauses: string[]; comments: string[] } {
+  const clauses: string[] = [];
+  const comments: string[] = [];
+  for (const [i, check] of (table.checks ?? []).entries()) {
+    const expression = checkExpression(check.expression, table, diagram.databaseType, targetDb, (name) => quoteIdentifier(name, targetDb));
+    if (expression === undefined) {
+      comments.push(`-- Not exported from ${diagram.databaseType}: ${check.name ? `CONSTRAINT ${check.name} ` : ""}CHECK (${check.expression})`.replace(/\s+/g, " "));
+      continue;
+    }
+    // ClickHouse wants a name
+    let name = check.name ?? (targetDb === "clickhouse" ? `${table.name}_check_${i + 1}` : undefined);
+    // MySQL names a check within the schema, the others within its table
+    if (name && targetDb === "mysql") {
+      if (taken.has(name.toLowerCase())) name = `${table.name}_${name}`;
+      taken.add(name.toLowerCase());
+    }
+    clauses.push(`  ${name ? `CONSTRAINT ${quoteIdentifier(name, targetDb)} ` : ""}CHECK (${expression})`);
+  }
+  return { clauses, comments };
+}
+
+function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: DatabaseType, checkNames: Set<string>): string {
   const lines: string[] = [];
   lines.push(`CREATE TABLE ${qualifiedName(table, targetDb)} (`);
 
@@ -316,6 +339,9 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
     );
   }
 
+  const checks = generateChecks(table, diagram, targetDb, checkNames);
+  fieldDefs.push(...checks.clauses);
+
   // SQLite cannot add constraints with ALTER TABLE: declare FKs inline.
   if (targetDb === "sqlite") {
     for (const fk of resolveForeignKeys(table, diagram)) {
@@ -326,7 +352,7 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
   }
 
   lines.push(fieldDefs.join(",\n"));
-  lines.push(");");
+  lines.push(");", ...checks.comments);
 
   return lines.join("\n");
 }
@@ -428,9 +454,10 @@ export function exportDiagramToSQL(diagram: Diagram, targetDb?: DatabaseType): s
   }
 
   // Create tables
+  const checkNames = new Set<string>();
   for (const table of diagram.tables) {
     if (table.isView) continue;
-    parts.push(generateCreateTable(table, diagram, db));
+    parts.push(generateCreateTable(table, diagram, db, checkNames));
     parts.push("");
   }
 

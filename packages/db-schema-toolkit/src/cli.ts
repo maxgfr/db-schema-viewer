@@ -296,7 +296,7 @@ cat schema.prisma | db-schema-toolkit parse - --filename schema.prisma
 
 ### Diagram (parse / export --format json)
 \`\`\`
-{ id, name, databaseType, tables: [{ id, name, fields: [{ id, name, type, primaryKey, nullable, unique, isForeignKey, default, comment }], indexes, x, y, isView }], relationships: [{ id, sourceTableId, sourceFieldId, targetTableId, targetFieldId, cardinality }], createdAt, sourceContent? }
+{ id, name, databaseType, tables: [{ id, name, fields: [{ id, name, type, primaryKey, nullable, unique, isForeignKey, default, comment }], indexes, checks?: [{ name?, expression }], x, y, isView }], relationships: [{ id, sourceTableId, sourceFieldId, targetTableId, targetFieldId, cardinality }], createdAt, sourceContent? }
 \`\`\`
 
 ### Analysis (analyze --json)
@@ -306,7 +306,7 @@ cat schema.prisma | db-schema-toolkit parse - --filename schema.prisma
 
 ### Diff (diff --json)
 \`\`\`
-{ addedTables, removedTables, modifiedTables: [{ tableName, addedFields, removedFields, modifiedFields: [{ fieldName, changes: [{ property, oldValue, newValue }] }], addedIndexes, removedIndexes }], addedRelationships, removedRelationships, summary }
+{ addedTables, removedTables, modifiedTables: [{ tableName, addedFields, removedFields, modifiedFields: [{ fieldName, changes: [{ property, oldValue, newValue }] }], addedIndexes, removedIndexes, addedChecks, removedChecks }], addedRelationships, removedRelationships, summary }
 \`\`\`
 
 ## Common Recipes
@@ -508,6 +508,8 @@ function cmdDiff(args: string[]) {
     }
     for (const idx of td.addedIndexes) console.log(green(`    + index: ${idx}`));
     for (const idx of td.removedIndexes) console.log(red(`    - index: ${idx}`));
+    for (const check of td.addedChecks) console.log(green(`    + ${check}`));
+    for (const check of td.removedChecks) console.log(red(`    - ${check}`));
   }
 
   if (diff.addedRelationships.length > 0) {

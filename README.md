@@ -65,7 +65,7 @@ Weighted pattern matching detects the database type from SQL syntax:
 - **Normalization validation**: detect potential 1NF violations (multi-value columns, JSON/array types), 2NF issues (composite keys with partial dependencies), and 3NF hints (transitive dependencies)
 - **Quality score** (0-100): naming conventions, normalization, relationships, indexing
 - **Schema metrics**: table count, field count, relationship count, relational density, FK hierarchy depth, connected components
-- **Schema diff**: upload a second schema to compare — added/removed/modified tables, fields, indexes, and relationships
+- **Schema diff**: upload a second schema to compare — added/removed/modified tables, fields, indexes, checks, and relationships
 
 ### AI-Powered Analysis
 - **Chat mode** — Ask questions about your schema with streaming responses and conversation history

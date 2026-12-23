@@ -33,6 +33,7 @@ export function encodeState(diagram: Diagram): string {
         ...(f.references ? { references: f.references } : {}),
       })),
       ...(t.indexes.length ? { indexes: t.indexes } : {}),
+      ...(t.checks?.length ? { checks: t.checks } : {}),
       x: t.x,
       y: t.y,
       ...(t.color ? { color: t.color } : {}),

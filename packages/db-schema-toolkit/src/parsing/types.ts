@@ -1,4 +1,4 @@
-import type { Cardinality, ReferentialAction } from "../domain";
+import type { Cardinality, DBCheck, ReferentialAction } from "../domain";
 
 /** The actions a foreign key states; absent when it states none. */
 export interface ReferentialActions {
@@ -34,6 +34,7 @@ export interface ParsedTable {
   schema?: string;
   columns: ParsedColumn[];
   indexes: ParsedIndex[];
+  checks?: DBCheck[];
   isView: boolean;
   comment?: string;
 }

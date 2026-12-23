@@ -57,6 +57,7 @@ export function buildDiagram(
       schema: pt.schema,
       fields,
       indexes,
+      ...(pt.checks?.length && { checks: pt.checks }),
       x: 0,
       y: 0,
       color: getTableColor(index),

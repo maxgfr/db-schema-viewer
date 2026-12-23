@@ -1,4 +1,5 @@
-import type { Diagram, DBTable, DBField, DBIndex, DBRelationship } from "../domain";
+import type { Diagram, DBTable, DBField, DBIndex, DBCheck, DBRelationship } from "../domain";
+import { findClosingParen } from "../sql/dialects/regex-dialect";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -18,6 +19,9 @@ export interface TableDiff {
   modifiedFields: FieldDiff[];
   addedIndexes: string[];
   removedIndexes: string[];
+  /** As `CHECK (price > 0)`. */
+  addedChecks: string[];
+  removedChecks: string[];
 }
 
 export interface FieldDiff {
@@ -76,6 +80,19 @@ function indexKey(index: DBIndex): string {
 function indexLabel(index: DBIndex, others: Iterable<DBIndex>): string {
   const renewed = [...others].some((other) => other.name === index.name);
   return renewed ? `${index.name} (${index.unique ? "unique: " : ""}${index.columns.join(", ")})` : index.name;
+}
+
+/** What a check says, whatever its name, its spaces and the parentheses around it. */
+function checkKey({ expression }: DBCheck): string {
+  let key = expression.replace(/('(?:[^']|'')*')|\s+/g, (_, text) => text ?? " ").trim();
+  while (key.startsWith("(") && findClosingParen(key, 0) === key.length - 1) key = key.slice(1, -1).trim();
+  return key;
+}
+
+/** The checks of a table that another version of it lacks. */
+function checksMissingFrom(other: DBTable, table: DBTable): string[] {
+  const known = new Set(other.checks?.map(checkKey));
+  return (table.checks ?? []).filter((check) => !known.has(checkKey(check))).map(({ expression }) => `CHECK (${expression})`);
 }
 
 /** `users.id ON DELETE CASCADE`, or nothing. */
@@ -215,12 +232,17 @@ function diffTables(before: DBTable, after: DBTable): TableDiff | null {
     }
   }
 
+  const addedChecks = checksMissingFrom(before, after);
+  const removedChecks = checksMissingFrom(after, before);
+
   const hasChanges =
     addedFields.length > 0 ||
     removedFields.length > 0 ||
     modifiedFields.length > 0 ||
     addedIndexes.length > 0 ||
-    removedIndexes.length > 0;
+    removedIndexes.length > 0 ||
+    addedChecks.length > 0 ||
+    removedChecks.length > 0;
 
   if (!hasChanges) return null;
 
@@ -231,6 +253,8 @@ function diffTables(before: DBTable, after: DBTable): TableDiff | null {
     modifiedFields,
     addedIndexes,
     removedIndexes,
+    addedChecks,
+    removedChecks,
   };
 }
 

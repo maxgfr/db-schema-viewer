@@ -75,7 +75,7 @@ it("sends the AI each change with its old and new value, and the new schema", as
   const diff: SchemaDiff = {
     addedTables: ["alerts"], removedTables: ["widgets"],
     modifiedTables: [{
-      tableName: "users", addedFields: ["locale"], removedFields: [], addedIndexes: [], removedIndexes: [],
+      tableName: "users", addedFields: ["locale"], removedFields: [], addedIndexes: [], removedIndexes: [], addedChecks: [], removedChecks: [],
       modifiedFields: [{ fieldName: "email", changes: [{ property: "type", oldValue: "VARCHAR(255)", newValue: "VARCHAR(320)" }, { property: "nullable", oldValue: "true", newValue: "false" }] }],
     }],
     addedRelationships: [{ sourceTable: "alerts", sourceField: "metric_id", targetTable: "metrics", targetField: "id", cardinality: "one-to-many" }],
