@@ -1,3 +1,13 @@
+## [3.2.1](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.0...v3.2.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* compress the diagram in the PDF export ([e810aec](https://github.com/maxgfr/db-schema-viewer/commit/e810aecc061fe9f9de63514804ba0f6f1904129b))
+* declare a composite primary key once in the Drizzle export ([30aeeef](https://github.com/maxgfr/db-schema-viewer/commit/30aeeefe2fcda5c5311eb91a1769a88f056f2da5))
+* keep a UNIQUE written next to its column in SQL ([d63b505](https://github.com/maxgfr/db-schema-viewer/commit/d63b505611c53e5e7a207b3118decdb67b1303a9))
+* keep precision, native types, foreign key actions and indexes in the Prisma and Drizzle exports ([43fcbb5](https://github.com/maxgfr/db-schema-viewer/commit/43fcbb55c6be206e7fc4dd180273623604abc901))
+
 # [3.2.0](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.7...v3.2.0) (2026-12-23)
 
 
