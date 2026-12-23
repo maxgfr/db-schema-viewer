@@ -1,6 +1,6 @@
 import type { Diagram, DBTable, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
-import { arrayDefault, arrayDimensions, baseType, columnIndexes, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, statedActions, typeArguments } from "./column-utils";
+import { arrayDefault, arrayDimensions, baseType, castText, columnIndexes, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, statedActions, typeArguments } from "./column-utils";
 
 /**
  * Naively singularize a word (handles common English plural suffixes).
@@ -196,7 +196,8 @@ function buildFieldAttributes(field: DBField, compositePrimaryKey: boolean, uniq
     } else if (!isNaN(Number(defVal))) {
       attrs.push(`@default(${defVal})`);
     } else {
-      attrs.push(`@default("${defVal}")`);
+      const text = castText(defVal);
+      attrs.push(`@default(${text === undefined ? `"${defVal}"` : JSON.stringify(text)})`);
     }
   }
 

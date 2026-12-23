@@ -53,6 +53,11 @@ export function arrayDefault(field: DBField): string | undefined {
   return field.default?.startsWith("{") ? `'${field.default}'` : field.default || undefined;
 }
 
+/** The text of a default written with its type, as pg_dump writes all of them: `'it''s new'::text` gives `it's new`. */
+export function castText(sqlDefault: string): string | undefined {
+  return /^'((?:[^']|'')*)'\s*::/.exec(sqlDefault)?.[1]!.replace(/''/g, "'");
+}
+
 export function isEmptyArray(sqlDefault: string): boolean {
   return /^'\{\}'(?:\s*::.*)?$/.test(sqlDefault);
 }

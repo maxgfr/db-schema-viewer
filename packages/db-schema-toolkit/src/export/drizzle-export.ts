@@ -1,6 +1,6 @@
 import type { Diagram, DBTable, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
-import { arrayDefault, arrayDimensions, baseType, columnIndexes, enumValues, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, statedActions, typeArguments } from "./column-utils";
+import { arrayDefault, arrayDimensions, baseType, castText, columnIndexes, enumValues, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, statedActions, typeArguments } from "./column-utils";
 
 type DrizzleDialect = "pg" | "mysql" | "sqlite";
 
@@ -320,7 +320,8 @@ function buildColumnBuilder(
     } else if (defVal.toLowerCase() === "uuid()" || defVal.toLowerCase() === "gen_random_uuid()") {
       chains.push(`.default(sql\`gen_random_uuid()\`)`);
     } else {
-      chains.push(`.default("${defVal}")`);
+      const text = castText(defVal);
+      chains.push(`.default(${text === undefined ? `"${defVal}"` : JSON.stringify(text)})`);
     }
   }
 
