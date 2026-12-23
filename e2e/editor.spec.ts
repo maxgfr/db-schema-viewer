@@ -227,6 +227,16 @@ test("fields are large enough not to zoom the page of a phone", async ({ page })
 test.describe("on a touch screen", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "only Chromium emulates a coarse pointer");
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });
+  test("the home page fits the screen, and a pasted schema opens", async ({ page }) => {
+    await page.goto("./");
+    // Wider than the screen, the page is zoomed out and the button of the dialog cannot be reached
+    expect(await page.evaluate(() => Math.max(innerWidth, document.documentElement.scrollWidth))).toBe(360);
+    await page.getByRole("button", { name: "Import Schema" }).tap();
+    await page.getByRole("button", { name: /Auto-Detect/ }).tap();
+    await page.getByRole("dialog").getByRole("textbox").fill(sql);
+    await page.getByRole("button", { name: /^Parse/ }).tap();
+    await expect(page.locator(".react-flow__node-table")).toHaveCount(3);
+  });
   test("the controls of a note are visible and large enough", async ({ page }) => {
     await start(page);
     await page.getByRole("button", { name: "Add a sticky note to the canvas" }).tap();

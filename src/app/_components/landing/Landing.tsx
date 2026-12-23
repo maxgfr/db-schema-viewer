@@ -230,7 +230,7 @@ export function Landing({ onProjectOpened, theme, themeMode, onToggleTheme }: La
         </div>
 
         {/* Sample cards */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {filteredSamples.map((sample) => {
             const CategoryIcon = sample.category ? FORMAT_ICONS[sample.category] : undefined;
             return (
