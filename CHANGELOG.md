@@ -1,3 +1,13 @@
+## [3.2.3](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.2...v3.2.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* export types and defaults that MariaDB and MySQL accept ([bf8df0b](https://github.com/maxgfr/db-schema-viewer/commit/bf8df0b7cfadeef329d4baf9d92773aaf7076839))
+* keep the CHECK constraints of a SQL schema ([351749c](https://github.com/maxgfr/db-schema-viewer/commit/351749c1bdb4c5d96368d4da0fae4b4ff352d921))
+* keep the unique constraints and the index names of a Prisma schema ([49ca536](https://github.com/maxgfr/db-schema-viewer/commit/49ca536d81cb6fb9f3ca64cd357a84fbf90271b4))
+* read the indexes of a DBML schema ([07af45d](https://github.com/maxgfr/db-schema-viewer/commit/07af45dd584788f9c4ab231000aef304a3157d1f))
+
 ## [3.2.2](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.1...v3.2.2) (2026-12-23)
 
 
