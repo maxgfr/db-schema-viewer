@@ -202,7 +202,7 @@ console.log(diagram.tables);        // 2 tables
 console.log(diagram.relationships); // 1 FK relationship
 ```
 
-The built ESM entry points are tested directly under Node.js 24, without a bundler. Parser functions remain synchronous. Browser consumers can run them in their own worker.
+The built ESM entry points are tested directly under Node.js 26, without a bundler. Parser functions remain synchronous. Browser consumers can run them in their own worker.
 
 ## Entry Points
 
