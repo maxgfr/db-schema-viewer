@@ -13,6 +13,10 @@ export type { AISettings } from "db-schema-toolkit/ai";
  * "remember" is on, the ciphertext goes to IndexedDB; otherwise to
  * sessionStorage, so the key survives a reload and is gone with the tab.
  *
+ * The settings are shared by every tab, the key of a session or in memory is not: a tab could
+ * send its key to the provider another tab had just saved. So the key goes with its recipient,
+ * and is only read for settings that name the same one.
+ *
  * Code running on this origin (an XSS, or another project page of
  * maxgfr.github.io) can read the key and the ciphertext together; the
  * Content-Security-Policy is what protects against injected script.
@@ -45,8 +49,8 @@ const STRING_FIELDS = [
 ] as const;
 
 const secrets = createSecretStore({ dbName: DB_NAME, sessionKey: SESSION_KEY });
-/** The key as last saved or decrypted; null until read once. */
-let memoryKey: string | null = null;
+/** The key as last saved or decrypted, and who it is for; null until read once. */
+let memoryKey: { apiKey: string; recipient: string } | null = null;
 /** Whether the last save was kept by the browser. */
 let lastSaveKept = true;
 
@@ -101,6 +105,13 @@ function readPrefs(): StoredAISettings | null {
   return settings as unknown as StoredAISettings;
 }
 
+/** Who receives the key: the endpoint, or the provider's package and address. As llm-connect picks them. */
+function recipientOf({ customEndpoint, providerId, providerNpm, providerApi }: AISettings): string {
+  const url = (value?: string) => (value ?? "").trim().replace(/\/+$/, "");
+  const endpoint = url(customEndpoint);
+  return endpoint ? `endpoint ${endpoint}` : `provider ${providerId ?? ""} ${providerNpm ?? ""} ${url(providerApi)}`;
+}
+
 /* ---------- API ---------- */
 
 /** Saves the settings; false when the browser did not keep them (storage full or blocked). */
@@ -109,8 +120,9 @@ export async function saveAISettings(settings: AISettings, { rememberKey }: Save
   const language = settings.language ? toLanguageCode(settings.language) : undefined;
   const { apiKey, ...prefs } = { ...settings, language };
   const stored = writeItem(SETTINGS_KEY, JSON.stringify({ ...prefs, rememberKey }));
-  memoryKey = apiKey;
-  const keyKept = await secrets.write(apiKey, rememberKey);
+  const recipient = recipientOf(settings);
+  memoryKey = { apiKey, recipient };
+  const keyKept = await secrets.write(apiKey, rememberKey, recipient);
   lastSaveKept = stored && keyKept;
   return lastSaveKept;
 }
@@ -125,8 +137,12 @@ export async function loadAISettingsDraft(): Promise<StoredAISettings | null> {
   if (typeof window === "undefined") return null;
   const prefs = readPrefs();
   if (!prefs) return null;
-  memoryKey ??= await secrets.read(prefs.rememberKey);
-  return withLanguageCode({ ...prefs, apiKey: memoryKey });
+  const recipient = recipientOf(prefs);
+  if (memoryKey?.recipient === recipient) return withLanguageCode({ ...prefs, apiKey: memoryKey.apiKey });
+  const apiKey = await secrets.read(prefs.rememberKey, recipient);
+  // Not kept when there is none: another tab may still be writing it
+  if (apiKey) memoryKey = { apiKey, recipient };
+  return withLanguageCode({ ...prefs, apiKey });
 }
 
 /** Saved settings that can call a model: a key, or a custom endpoint with its model. */

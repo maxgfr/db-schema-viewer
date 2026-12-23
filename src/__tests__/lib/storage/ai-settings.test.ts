@@ -301,6 +301,46 @@ describe("ai-settings storage", () => {
     expect(sessionStorage.getItem("db-schema-viewer:ai-settings-key")).toBeNull();
   });
 
+  describe("when another tab saves another provider", () => {
+    const other = { model: "claude", providerId: "anthropic", providerName: "Anthropic", providerNpm: "@ai-sdk/anthropic", providerApi: "https://api.anthropic.com/v1" };
+    /** The settings are shared by the tabs; the memory and the sessionStorage are this tab's. */
+    const saveInOtherTab = (settings: object) => localStorage.setItem("db-schema-viewer:ai-settings", JSON.stringify(settings));
+
+    it.each([true, false])("does not send it the key of this tab (remembered: %s)", async (rememberKey) => {
+      await saveAISettings(testSettings, { rememberKey });
+      saveInOtherTab({ ...other, rememberKey });
+      expect(await loadAISettings()).toBeNull();
+      expect(await loadAISettingsDraft()).toMatchObject({ providerId: "anthropic", apiKey: "" });
+      // Nor after a reload of this tab
+      resetAISettingsCacheForTests();
+      expect(await loadAISettings()).toBeNull();
+      // Back to the first provider, its key is still there
+      saveInOtherTab({ ...testSettings, apiKey: undefined, rememberKey });
+      expect((await loadAISettings())?.apiKey).toBe("test-key-123");
+    });
+
+    it("does not send the key to another endpoint, or to the same provider at another address", async () => {
+      await saveAISettings(testSettings, { rememberKey: false });
+      saveInOtherTab({ ...testSettings, apiKey: undefined, customEndpoint: "https://elsewhere.example/v1", customModel: "m", rememberKey: false });
+      expect((await loadAISettings())?.apiKey).toBe("");
+      saveInOtherTab({ ...testSettings, apiKey: undefined, providerApi: "https://elsewhere.example/v1", rememberKey: false });
+      expect(await loadAISettings()).toBeNull();
+    });
+
+    it("keeps the key when the other tab only changes the model", async () => {
+      await saveAISettings(testSettings, { rememberKey: false });
+      saveInOtherTab({ ...testSettings, apiKey: undefined, model: "gpt-5", rememberKey: false });
+      expect(await loadAISettings()).toMatchObject({ model: "gpt-5", apiKey: "test-key-123" });
+    });
+  });
+
+  it("still opens a key saved before its recipient was written beside it", async () => {
+    await saveAISettings(testSettings, { rememberKey: false });
+    sessionStorage.removeItem("db-schema-viewer:ai-settings-key-for");
+    resetAISettingsCacheForTests();
+    expect((await loadAISettings())?.apiKey).toBe("test-key-123");
+  });
+
   it("reports settings the browser did not keep", async () => {
     expect(await saveAISettings(testSettings, { rememberKey: true })).toBe(true);
     expect(wereAISettingsKept()).toBe(true);

@@ -17,6 +17,11 @@ import type * as Pqbox from "pqbox";
  * version, or a missing, altered or undecryptable secret, reads as "" (the
  * user is asked for it again).
  *
+ * Beside the ciphertext, in the same store, is written who the secret is for: the caller's
+ * settings are shared by every tab, and those another tab saved may name someone else. A secret
+ * reads as "" for anyone but the one it was saved for. One saved before this was written is read
+ * as before.
+ *
  * What it does not protect against: anything that can read this browser
  * profile's storage, or run script on this origin (an XSS, or another project
  * page of maxgfr.github.io, which shares the origin), can read the key and the
@@ -32,6 +37,8 @@ import type * as Pqbox from "pqbox";
 const STORE = "kv";
 const KEY_ID = "key";
 const SECRET_ID = "secret";
+/** Who the secret is for: in the clear, it is no secret. */
+const RECIPIENT_ID = "secret-for";
 const KEY_BYTES = 32;
 /** Version of the stored format: its first byte. Any other version is refused. */
 export const SECRET_FORMAT_VERSION = 2;
@@ -85,10 +92,10 @@ export interface SecretStoreOptions {
 export interface SecretStore {
   /** False when IndexedDB is missing: nothing can be stored. */
   readonly available: boolean;
-  /** The secret, or "" when there is none or it cannot be decrypted. */
-  read(remembered: boolean): Promise<string>;
-  /** Encrypts and stores the secret ("" removes it); false when it was not kept. */
-  write(secret: string, remembered: boolean): Promise<boolean>;
+  /** The secret, or "" when there is none, it is not for `recipient` or it cannot be decrypted. */
+  read(remembered: boolean, recipient: string): Promise<string>;
+  /** Encrypts and stores the secret for `recipient` ("" removes it); false when it was not kept. */
+  write(secret: string, remembered: boolean, recipient: string): Promise<boolean>;
   /** Removes the key and every ciphertext. */
   destroy(): Promise<void>;
 }
@@ -219,26 +226,40 @@ export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): S
     });
   }
 
-  async function storedCiphertext(): Promise<Uint8Array | null> {
+  const sessionRecipientKey = `${sessionKey}-for`;
+  const isFor = (stored: unknown, recipient: string) => stored === undefined || stored === null || stored === recipient;
+
+  async function storedCiphertext(recipient: string): Promise<Uint8Array | null> {
     return transact<Uint8Array | null>(dbName, "readonly", (store, done) => {
-      const request = store.get(SECRET_ID);
-      request.onsuccess = () => done(asBytes(request.result));
+      const secret = store.get(SECRET_ID);
+      const storedFor = store.get(RECIPIENT_ID);
+      storedFor.onsuccess = () => done(isFor(storedFor.result, recipient) ? asBytes(secret.result) : null);
     });
+  }
+
+  function sessionCiphertext(recipient: string): Uint8Array | null {
+    return isFor(readSession(sessionRecipientKey), recipient) ? fromBase64(readSession(sessionKey) ?? "") : null;
+  }
+
+  function clearSession(): void {
+    removeSession(sessionKey);
+    removeSession(sessionRecipientKey);
   }
 
   async function removeStoredCiphertext(): Promise<void> {
     await transact<void>(dbName, "readwrite", (store) => {
       store.delete(SECRET_ID);
+      store.delete(RECIPIENT_ID);
     });
   }
 
   return {
     available: hasIndexedDB(),
 
-    async read(remembered) {
+    async read(remembered, recipient) {
       if (!hasIndexedDB()) return "";
       try {
-        const stored = remembered ? await storedCiphertext() : fromBase64(readSession(sessionKey) ?? "");
+        const stored = remembered ? await storedCiphertext(recipient) : sessionCiphertext(recipient);
         if (!stored || stored[0] !== SECRET_FORMAT_VERSION) return "";
         const key = await keyFor(false);
         if (!key) return "";
@@ -254,8 +275,8 @@ export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): S
       }
     },
 
-    async write(secret, remembered) {
-      removeSession(sessionKey);
+    async write(secret, remembered, recipient) {
+      clearSession();
       if (!hasIndexedDB()) return !secret;
       try {
         if (!secret || !remembered) await removeStoredCiphertext();
@@ -270,9 +291,11 @@ export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): S
         const ciphertext = new Uint8Array(1 + sealed.length);
         ciphertext[0] = SECRET_FORMAT_VERSION;
         ciphertext.set(sealed, 1);
-        if (!remembered) return writeSession(sessionKey, toBase64(ciphertext));
+        // The recipient first: a secret is never stored without it
+        if (!remembered) return writeSession(sessionRecipientKey, recipient) && writeSession(sessionKey, toBase64(ciphertext));
         await transact<void>(dbName, "readwrite", (store) => {
           store.put(ciphertext, SECRET_ID);
+          store.put(recipient, RECIPIENT_ID);
         });
         return true;
       } catch {
@@ -282,7 +305,7 @@ export function createSecretStore({ dbName, sessionKey }: SecretStoreOptions): S
     },
 
     async destroy() {
-      removeSession(sessionKey);
+      clearSession();
       if (hasIndexedDB()) await deleteDatabase(dbName);
     },
   };
