@@ -109,31 +109,44 @@ function useThemeColors() {
 
 /* ---------- Chart data processing ---------- */
 
-function processChartData(
+type ChartPoint = { x: string; y: number | null };
+
+/** Null for a missing or unreadable number, which is not zero. */
+function toNumber(value: ParsedDumpTable["rows"][number][string] | undefined): number | null {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** Like SQL: an aggregate leaves the missing numbers out, and has no value when they all are; `count` counts rows. */
+export function processChartData(
   table: ParsedDumpTable,
   xCol: string,
   yCol: string,
   aggregation: Aggregation,
-): Array<{ x: string; y: number }> {
+): ChartPoint[] {
   if (!xCol || !yCol) return [];
 
   if (aggregation === "none") {
     return table.rows.map((row) => ({
       x: String(row[xCol] ?? ""),
-      y: typeof row[yCol] === "number" ? row[yCol] : Number(row[yCol]) || 0,
+      y: toNumber(row[yCol]),
     }));
   }
 
-  const groups = new Map<string, number[]>();
+  const groups = new Map<string, { rows: number; vals: number[] }>();
   for (const row of table.rows) {
     const key = String(row[xCol] ?? "");
-    const val =
-      typeof row[yCol] === "number" ? row[yCol] : Number(row[yCol]) || 0;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(val);
+    let group = groups.get(key);
+    if (!group) groups.set(key, (group = { rows: 0, vals: [] }));
+    group.rows++;
+    const val = toNumber(row[yCol]);
+    if (val !== null) group.vals.push(val);
   }
 
-  return Array.from(groups.entries()).map(([key, vals]) => {
+  return Array.from(groups.entries()).map(([key, { rows, vals }]) => {
+    if (aggregation === "count") return { x: key, y: rows };
+    if (vals.length === 0) return { x: key, y: null };
     let y: number;
     switch (aggregation) {
       case "sum":
@@ -141,9 +154,6 @@ function processChartData(
         break;
       case "avg":
         y = vals.reduce((a, b) => a + b, 0) / vals.length;
-        break;
-      case "count":
-        y = vals.length;
         break;
       case "min":
         y = vals.reduce((a, b) => Math.min(a, b), Infinity);
@@ -165,7 +175,7 @@ function ChartRenderer({
   chartType,
   theme,
 }: {
-  data: Array<{ x: string; y: number }>;
+  data: ChartPoint[];
   chartType: ChartType;
   theme: ReturnType<typeof useThemeColors>;
 }) {
@@ -174,6 +184,9 @@ function ChartRenderer({
     border: `1px solid ${theme.tooltipBorder}`,
     borderRadius: "8px",
   };
+
+  // Neither a slice nor a dot stands for a missing number
+  const known = data.filter((point) => point.y !== null);
 
   return (
     <ResponsiveContainer width="100%" height="100%">
@@ -205,7 +218,7 @@ function ChartRenderer({
       ) : chartType === "pie" ? (
         <PieChart>
           <Pie
-            data={data}
+            data={known}
             dataKey="y"
             nameKey="x"
             cx="50%"
@@ -213,7 +226,7 @@ function ChartRenderer({
             outerRadius={80}
             label
           >
-            {data.map((_, i) => (
+            {known.map((_, i) => (
               <Cell key={i} fill={COLORS[i % COLORS.length]} />
             ))}
           </Pie>
@@ -225,7 +238,7 @@ function ChartRenderer({
           <XAxis dataKey="x" stroke={theme.axis} tick={{ fontSize: 11 }} />
           <YAxis dataKey="y" stroke={theme.axis} tick={{ fontSize: 11 }} />
           <Tooltip contentStyle={tooltipStyle} />
-          <Scatter data={data} fill="#6366f1" />
+          <Scatter data={known} fill="#6366f1" />
         </ScatterChart>
       ) : (
         <AreaChart data={data}>
