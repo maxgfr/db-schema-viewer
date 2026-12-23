@@ -324,6 +324,7 @@ export const zh: Record<string, string> = {
   "data.noInsertStatements": "文件中未找到 INSERT 语句",
   "data.loadedTablesWithData": "已加载 {count} 个含数据的表",
   "data.failedToParseDump": "解析转储文件失败",
+  "data.incompleteDump": "文件在语句中间结束。未加载任何内容。",
   "data.noSchemaLoaded": "未加载架构，无法生成数据",
   "data.couldNotGenerate": "无法为当前架构生成数据",
   "data.generatedFakeData": "已为 {count} 个表生成模拟数据（每个表 {rows} 行）",

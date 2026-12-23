@@ -324,6 +324,7 @@ export const ja: Record<string, string> = {
   "data.noInsertStatements": "ファイル内にINSERT文が見つかりませんでした",
   "data.loadedTablesWithData": "{count}テーブルのデータを読み込みました",
   "data.failedToParseDump": "ダンプの解析に失敗しました",
+  "data.incompleteDump": "ファイルが文の途中で終わっています。何も読み込まれませんでした。",
   "data.noSchemaLoaded": "データ生成元のスキーマが読み込まれていません",
   "data.couldNotGenerate": "現在のスキーマのデータを生成できませんでした",
   "data.generatedFakeData": "{count}テーブルのテストデータを生成しました（各{rows}行）",

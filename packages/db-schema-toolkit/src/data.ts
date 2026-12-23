@@ -1,4 +1,4 @@
-export { parseSQLDump } from "./dump/dump-parser";
+export { INCOMPLETE_DUMP, parseSQLDump } from "./dump/dump-parser";
 export type { ParsedDumpTable, ParsedRow } from "./dump/dump-parser";
 export { inferColumnType, inferColumnTypes } from "./dump/data-types";
 export type { InferredType } from "./dump/data-types";

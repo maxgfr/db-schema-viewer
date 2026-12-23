@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { parseSQLDump } from "../../src/dump/dump-parser";
+import { INCOMPLETE_DUMP, parseSQLDump } from "../../src/dump/dump-parser";
 
 describe("parseSQLDump tokenizer", () => {
-  it("parses unbalanced parentheses in linear time", () => {
+  it("refuses unbalanced parentheses in linear time", () => {
     const evil = "(" + "(a".repeat(4000);
     const sql = `INSERT INTO t (a) VALUES ${evil};`;
 
     const start = performance.now();
-    expect(() => parseSQLDump(sql)).not.toThrow();
+    expect(() => parseSQLDump(sql)).toThrow(INCOMPLETE_DUMP);
     const elapsed = performance.now() - start;
 
     expect(elapsed).toBeLessThan(100);

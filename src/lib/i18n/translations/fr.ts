@@ -324,6 +324,7 @@ export const fr: Record<string, string> = {
   "data.noInsertStatements": "Aucune instruction INSERT trouv\u00e9e dans le fichier",
   "data.loadedTablesWithData": "{count} tables charg\u00e9es avec des donn\u00e9es",
   "data.failedToParseDump": "\u00c9chec de l\u2019analyse du dump",
+  "data.incompleteDump": "Le fichier s'arrête au milieu d'une instruction. Rien n'a été chargé.",
   "data.noSchemaLoaded": "Aucun sch\u00e9ma charg\u00e9 pour g\u00e9n\u00e9rer des donn\u00e9es",
   "data.couldNotGenerate": "Impossible de g\u00e9n\u00e9rer des donn\u00e9es pour le sch\u00e9ma actuel",
   "data.generatedFakeData": "Donn\u00e9es factices g\u00e9n\u00e9r\u00e9es pour {count} tables ({rows} lignes chacune)",

@@ -324,6 +324,7 @@ export const it: Record<string, string> = {
   "data.noInsertStatements": "Nessuna istruzione INSERT trovata nel file",
   "data.loadedTablesWithData": "Caricate {count} tabelle con dati",
   "data.failedToParseDump": "Analisi del dump non riuscita",
+  "data.incompleteDump": "Il file si interrompe a metà di un'istruzione. Non è stato caricato nulla.",
   "data.noSchemaLoaded": "Nessuno schema caricato da cui generare dati",
   "data.couldNotGenerate": "Impossibile generare dati per lo schema corrente",
   "data.generatedFakeData": "Generati dati fittizi per {count} tabelle ({rows} righe ciascuna)",

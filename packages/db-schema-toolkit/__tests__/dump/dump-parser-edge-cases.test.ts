@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseSQLDump } from "../../src/dump/dump-parser";
+import { INCOMPLETE_DUMP, parseSQLDump } from "../../src/dump/dump-parser";
 
 describe("parseSQLDump edge cases", () => {
   it("handles Unicode characters in values (Japanese, emojis)", () => {
@@ -68,5 +68,36 @@ describe("parseSQLDump edge cases", () => {
     if (tables.length > 0) {
       expect(tables[0]!.rows).toHaveLength(0);
     }
+  });
+});
+
+describe("a dump that was cut", () => {
+  const whole = `CREATE TABLE t (id INT, name TEXT);\nINSERT INTO t (id, name) VALUES (1, 'a;('), (2, 'it''s');`;
+  const cut = (end: string) => whole.slice(0, whole.indexOf(end) + end.length);
+
+  it.each([
+    "INSERT INTO t(id) VALUES(1),(2",
+    "INSERT INTO t(id) VALUES(1),(2;",
+    ...["CREATE TABLE t (id", "INSERT", "INTO", "INTO t", "(id, name", "(id, name)", ") VAL", "VALUES", "VALUES (", "(1, 'a", "'a;('),", "'it''s"].map(cut),
+    "INSERT INTO t VALUES (1); /* the en",
+    "INSERT INTO t VALUES (1); CREATE FUNCTION f() AS $$ BEGIN",
+    "INSERT INTO t VALUES (1);\nCOPY u (id) FROM stdin;\n1\n2",
+  ])("is refused as a whole: %s", (sql) => {
+    expect(() => parseSQLDump(sql)).toThrow(INCOMPLETE_DUMP);
+  });
+
+  it("is not one whose last semicolon is missing", () => {
+    expect(parseSQLDump(whole.slice(0, -1))[0]!.rows).toHaveLength(2);
+    expect(parseSQLDump(`${whole}\n-- done`)[0]!.rows).toHaveLength(2);
+  });
+
+  it("is not one with other kinds of INSERT, or an apostrophe in a comment of MySQL", () => {
+    const sql = "# It's a dump\nINSERT INTO a SELECT * FROM b; INSERT INTO a DEFAULT VALUES; INSERT INTO t VALUES (1);\n# don't stop";
+    expect(parseSQLDump(sql).map((table) => [table.name, table.rows.length])).toEqual([["t", 1]]);
+  });
+
+  it("is not one of pg_dump with a backslash at the end of a text", () => {
+    const sql = `SET standard_conforming_strings = on;\nINSERT INTO t VALUES ('C:\\');\nINSERT INTO t VALUES ('it''s');`;
+    expect(parseSQLDump(sql)[0]!.rows).toEqual([{ col_1: "C:\\" }, { col_1: "it's" }]);
   });
 });

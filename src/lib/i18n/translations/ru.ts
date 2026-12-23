@@ -324,6 +324,7 @@ export const ru: Record<string, string> = {
   "data.noInsertStatements": "В файле не найдены операторы INSERT",
   "data.loadedTablesWithData": "Загружено таблиц с данными: {count}",
   "data.failedToParseDump": "Не удалось разобрать дамп",
+  "data.incompleteDump": "Файл обрывается посреди оператора. Ничего не загружено.",
   "data.noSchemaLoaded": "Нет загруженной схемы для генерации данных",
   "data.couldNotGenerate": "Не удалось сгенерировать данные для текущей схемы",
   "data.generatedFakeData": "Сгенерированы поддельные данные для {count} таблиц ({rows} строк в каждой)",

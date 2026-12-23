@@ -27,7 +27,7 @@ import {
 import type { ParsedDumpTable } from "db-schema-toolkit/data";
 import { loadData } from "@/lib/parsing/parse-data";
 import { downloadBlob } from "@/lib/export/image-export";
-import { inferColumnTypes, type InferredType } from "db-schema-toolkit/data";
+import { INCOMPLETE_DUMP, inferColumnTypes, type InferredType } from "db-schema-toolkit/data";
 import type { Diagram } from "db-schema-toolkit";
 import { DataCharts } from "./DataCharts";
 import { DataChat } from "./DataChat";
@@ -138,7 +138,9 @@ function DataExplorerContent({
       setDataSource("upload");
       toast.success(t("data.loadedTablesWithData", { count: parsed.length }));
     } catch (error) {
-      if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : t("data.failedToParseDump"));
+      if (controller.signal.aborted) return;
+      const message = error instanceof Error ? error.message : t("data.failedToParseDump");
+      toast.error(message === INCOMPLETE_DUMP ? t("data.incompleteDump") : message);
     } finally { if (dataController.current === controller) setIsLoadingData(false); }
   }, [setTables, setSelectedTable, setDataSource, clearAll, t]);
 

@@ -324,6 +324,7 @@ export const es: Record<string, string> = {
   "data.noInsertStatements": "No se encontraron sentencias INSERT en el archivo",
   "data.loadedTablesWithData": "Cargadas {count} tablas con datos",
   "data.failedToParseDump": "Error al analizar el volcado",
+  "data.incompleteDump": "El archivo termina en medio de una sentencia. No se cargó nada.",
   "data.noSchemaLoaded": "No hay esquema cargado para generar datos",
   "data.couldNotGenerate": "No se pudieron generar datos para el esquema actual",
   "data.generatedFakeData": "Datos falsos generados para {count} tablas ({rows} filas cada una)",

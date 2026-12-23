@@ -10,6 +10,13 @@ export interface ParsedDumpTable {
 
 const MAX_SIZE = 5 * 1024 * 1024; // 5MB
 
+/** Message of the error thrown for a dump that was cut: its last rows would be missing. */
+export const INCOMPLETE_DUMP = "The file ends in the middle of a statement. Nothing was loaded.";
+
+function incomplete(): never {
+  throw new Error(INCOMPLETE_DUMP);
+}
+
 type TokenKind = "word" | "number" | "string" | "quoted" | "backtick" | "punct" | "eof";
 
 interface Token {
@@ -70,7 +77,12 @@ class Lexer {
   pos = 0;
   private peeked: Token | null = null;
 
-  constructor(private readonly sql: string) {}
+  /** pg_dump says it: there, a backslash is a character like the others. */
+  private readonly backslashEscapes: boolean;
+
+  constructor(private readonly sql: string) {
+    this.backslashEscapes = !/^SET standard_conforming_strings = on;/m.test(sql);
+  }
 
   peek(): Token {
     this.peeked ??= this.read();
@@ -98,8 +110,8 @@ class Lexer {
 
     const char = sql[start]!;
 
-    if (char === "'") return this.readQuoted("string", "'", true);
-    if (char === '"') return this.readQuoted("quoted", '"', true);
+    if (char === "'") return this.readQuoted("string", "'", this.backslashEscapes);
+    if (char === '"') return this.readQuoted("quoted", '"', this.backslashEscapes);
     if (char === "`") return this.readQuoted("backtick", "`", false);
 
     if (char === "$") {
@@ -109,9 +121,9 @@ class Lexer {
         const tag = tagMatch[0];
         const bodyStart = start + tag.length;
         const close = sql.indexOf(tag, bodyStart);
-        const bodyEnd = close === -1 ? sql.length : close;
-        this.pos = close === -1 ? sql.length : close + tag.length;
-        return { kind: "string", text: sql.slice(bodyStart, bodyEnd), start, end: this.pos };
+        if (close === -1) incomplete();
+        this.pos = close + tag.length;
+        return { kind: "string", text: sql.slice(bodyStart, close), start, end: this.pos };
       }
     }
 
@@ -148,12 +160,13 @@ class Lexer {
       const char = sql[this.pos]!;
       if (char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f" || char === "\v") {
         this.pos++;
-      } else if (char === "-" && sql[this.pos + 1] === "-") {
+      } else if ((char === "-" && sql[this.pos + 1] === "-") || (char === "#" && (this.pos === 0 || sql[this.pos - 1] === "\n"))) {
         const newline = sql.indexOf("\n", this.pos + 2);
         this.pos = newline === -1 ? sql.length : newline + 1;
       } else if (char === "/" && sql[this.pos + 1] === "*") {
         const close = sql.indexOf("*/", this.pos + 2);
-        this.pos = close === -1 ? sql.length : close + 2;
+        if (close === -1) incomplete();
+        this.pos = close + 2;
       } else {
         return;
       }
@@ -198,9 +211,7 @@ class Lexer {
       }
     }
 
-    text += sql.slice(segmentStart, sql.length);
-    this.pos = sql.length;
-    return { kind, text, start, end: this.pos };
+    return incomplete();
   }
 }
 
@@ -248,7 +259,7 @@ function readColumnList(lexer: Lexer): string[] {
 
   while (true) {
     const token = lexer.peek();
-    if (isStatementEnd(token)) return columns;
+    if (isStatementEnd(token)) incomplete();
     lexer.next();
 
     if (isPunct(token, "(")) {
@@ -290,6 +301,7 @@ function readCreateTable(lexer: Lexer): { name: string; columns: string[] } | nu
 
   while (true) {
     const token = lexer.peek();
+    if (token.kind === "eof") incomplete();
     if (isStatementEnd(token)) break;
     lexer.next();
 
@@ -311,11 +323,8 @@ function readCreateTable(lexer: Lexer): { name: string; columns: string[] } | nu
   return { name, columns };
 }
 
-/**
- * Read one `(v1, v2, ...)` tuple; the opening `(` is already consumed.
- * Returns null when the input ends before the tuple closes.
- */
-function readTuple(lexer: Lexer, sql: string): Array<string | number | boolean | null> | null {
+/** Read one `(v1, v2, ...)` tuple; the opening `(` is already consumed. */
+function readTuple(lexer: Lexer, sql: string): Array<string | number | boolean | null> {
   const values: Array<string | number | boolean | null> = [];
   let first: Token | null = null;
   let last: Token | null = null;
@@ -337,7 +346,7 @@ function readTuple(lexer: Lexer, sql: string): Array<string | number | boolean |
 
   while (true) {
     const token = lexer.peek();
-    if (isStatementEnd(token)) return null;
+    if (isStatementEnd(token)) incomplete();
     lexer.next();
 
     if (depth === 1 && isPunct(token, ",")) {
@@ -361,6 +370,10 @@ function generatedColumns(count: number): string[] {
   return Array.from({ length: count }, (_, i) => `col_${i + 1}`);
 }
 
+/**
+ * Reads the rows of the INSERT statements. Throws for a dump that was cut in the middle of one,
+ * rather than returning a part of its rows.
+ */
 export function parseSQLDump(sql: string): ParsedDumpTable[] {
   if (sql.length > MAX_SIZE) {
     throw new Error(`File too large. Maximum size is 5MB, got ${(sql.length / 1024 / 1024).toFixed(1)}MB.`);
@@ -401,7 +414,13 @@ function skipCopyStatement(lexer: Lexer, sql: string): void {
   const terminator = /^\\\.\r?$/m;
   const rest = sql.slice(lexer.pos);
   const match = terminator.exec(rest);
-  lexer.seek(match ? lexer.pos + match.index + match[0].length : sql.length);
+  if (!match) incomplete();
+  lexer.seek(lexer.pos + match.index + match[0].length);
+}
+
+/** For a place where a statement goes on. After the last row, its `;` can be missing. */
+function refuseEnd(lexer: Lexer): void {
+  if (lexer.peek().kind === "eof") incomplete();
 }
 
 function parseInsert(
@@ -413,10 +432,12 @@ function parseInsert(
 ): void {
   // Skip modifiers such as IGNORE or LOW_PRIORITY up to INTO.
   while (lexer.peek().kind === "word" && !isKeyword(lexer.peek(), "INTO")) lexer.next();
+  refuseEnd(lexer);
   if (!isKeyword(lexer.peek(), "INTO")) return;
   lexer.next();
 
   const tableName = readQualifiedName(lexer);
+  refuseEnd(lexer);
   if (tableName === null) return;
 
   let explicitColumns: string[] = [];
@@ -425,8 +446,16 @@ function parseInsert(
     explicitColumns = readColumnList(lexer);
   }
 
-  if (!isKeyword(lexer.peek(), "VALUES") && !isKeyword(lexer.peek(), "VALUE")) return;
+  refuseEnd(lexer);
+  if (!isKeyword(lexer.peek(), "VALUES") && !isKeyword(lexer.peek(), "VALUE")) {
+    const word = lexer.next();
+    // Cut in the middle of VALUES
+    if (lexer.peek().kind === "eof" && "VALUES".startsWith(word.text.toUpperCase())) incomplete();
+    if (!isStatementEnd(word)) skipStatement(lexer);
+    return;
+  }
   lexer.next();
+  refuseEnd(lexer);
 
   const knownColumns =
     explicitColumns.length > 0
@@ -446,7 +475,6 @@ function parseInsert(
   while (isPunct(lexer.peek(), "(")) {
     lexer.next();
     const values = readTuple(lexer, sql);
-    if (values === null) break;
 
     const row: ParsedRow = {};
     for (let i = 0; i < values.length; i++) {
@@ -457,6 +485,7 @@ function parseInsert(
 
     if (!isPunct(lexer.peek(), ",")) break;
     lexer.next();
+    refuseEnd(lexer);
   }
 
   if (table.columns.length === 0) {

@@ -14,12 +14,14 @@ vi.mock("db-schema-toolkit/ai", () => ({
 vi.mock("@/lib/parsing/parse-data", () => ({ loadData: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
+import { toast } from "sonner";
 import { loadAISettings } from "@/lib/storage/ai-settings";
 import { queryData, suggestCharts } from "db-schema-toolkit/ai";
 import { loadData } from "@/lib/parsing/parse-data";
 import { DataChat } from "@/app/_components/data/DataChat";
 import { DataCharts } from "@/app/_components/data/DataCharts";
 import { DataExplorer } from "@/app/_components/data/DataExplorer";
+import { INCOMPLETE_DUMP } from "db-schema-toolkit/data";
 import { DataExplorerProvider } from "@/app/_components/data/DataExplorerContext";
 
 const table: ParsedDumpTable = {
@@ -71,4 +73,15 @@ it("exposes sortable column headers as keyboard buttons with aria-sort", async (
   expect(screen.getByRole("columnheader", { name: /name/ })).toHaveAttribute("aria-sort", "ascending");
   fireEvent.click(within(screen.getByRole("columnheader", { name: /name/ })).getByRole("button"));
   expect(screen.getByRole("columnheader", { name: /name/ })).toHaveAttribute("aria-sort", "descending");
+});
+
+it("keeps the loaded data when the next file is cut", async () => {
+  vi.mocked(loadData).mockResolvedValueOnce([table]).mockRejectedValueOnce(new Error(INCOMPLETE_DUMP));
+  render(<I18nProvider><DataExplorer onClose={() => {}} /></I18nProvider>);
+  const upload = (content: string) => fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File([content], "dump.sql")] } });
+  upload("INSERT INTO users VALUES (1,'a');");
+  await screen.findByRole("columnheader", { name: /name/ });
+  upload("INSERT INTO users VALUES (1,'a'),(2");
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The file ends in the middle of a statement. Nothing was loaded."));
+  expect(screen.getByRole("columnheader", { name: /name/ })).toBeInTheDocument();
 });

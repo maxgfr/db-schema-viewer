@@ -324,6 +324,7 @@ export const de: Record<string, string> = {
   "data.noInsertStatements": "Keine INSERT-Anweisungen in der Datei gefunden",
   "data.loadedTablesWithData": "{count} Tabellen mit Daten geladen",
   "data.failedToParseDump": "Dump konnte nicht geparst werden",
+  "data.incompleteDump": "Die Datei endet mitten in einer Anweisung. Es wurde nichts geladen.",
   "data.noSchemaLoaded": "Kein Schema zum Generieren von Daten geladen",
   "data.couldNotGenerate": "Daten konnten nicht für das aktuelle Schema generiert werden",
   "data.generatedFakeData": "Scheindaten für {count} Tabellen generiert (je {rows} Zeilen)",

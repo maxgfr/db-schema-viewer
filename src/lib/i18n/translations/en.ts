@@ -324,6 +324,7 @@ export const en: Record<string, string> = {
   "data.noInsertStatements": "No INSERT statements found in the file",
   "data.loadedTablesWithData": "Loaded {count} tables with data",
   "data.failedToParseDump": "Failed to parse dump",
+  "data.incompleteDump": "The file ends in the middle of a statement. Nothing was loaded.",
   "data.noSchemaLoaded": "No schema loaded to generate data from",
   "data.couldNotGenerate": "Could not generate data for the current schema",
   "data.generatedFakeData": "Generated fake data for {count} tables ({rows} rows each)",
