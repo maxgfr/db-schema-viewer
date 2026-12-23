@@ -1,3 +1,11 @@
+## [3.1.6](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.5...v3.1.6) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** update pqbox to 1.4.2 ([c6c4f09](https://github.com/maxgfr/db-schema-viewer/commit/c6c4f093743fdd26465af67bb77d678be4a19c7b))
+* **deps:** update vite, hono, semver and es-toolkit ([ce25d42](https://github.com/maxgfr/db-schema-viewer/commit/ce25d4288fe8c7da86848c5a8d44990e3431f26a))
+
 ## [3.1.5](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.4...v3.1.5) (2026-12-07)
 
 
