@@ -24,7 +24,7 @@ import type * as Pqbox from "pqbox";
  *
  * What it does not protect against: anything that can read this browser
  * profile's storage, or run script on this origin (an XSS, or another project
- * page of maxgfr.github.io, which shares the origin), can read the key and the
+ * page at the old address, maxgfr.github.io), can read the key and the
  * ciphertext together and decrypt. It keeps the secret out of plain-text
  * dumps of a single store; the Content-Security-Policy is the defence against
  * injected script.

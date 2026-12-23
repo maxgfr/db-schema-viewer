@@ -614,7 +614,7 @@ function cmdShare(args: string[]) {
 
   const diagram = parseDiagram(filePath, getStdinFileName(flags));
   const encoded = encodeState(diagram);
-  const url = `https://maxgfr.github.io/db-schema-viewer/#d=${encoded}`;
+  const url = `https://db-schema-viewer.maxgfr.fr/#d=${encoded}`;
 
   console.log(url);
 }

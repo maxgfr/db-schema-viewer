@@ -8,7 +8,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL ||
-      "https://maxgfr.github.io/db-schema-viewer"
+      "https://db-schema-viewer.maxgfr.fr"
   ),
   title: {
     default: "DB Schema Viewer - Visualize & Share Database Schemas",

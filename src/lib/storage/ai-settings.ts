@@ -17,12 +17,12 @@ export type { AISettings } from "db-schema-toolkit/ai";
  * send its key to the provider another tab had just saved. So the key goes with its recipient,
  * and is only read for settings that name the same one.
  *
- * Code running on this origin (an XSS, or another project page of
- * maxgfr.github.io) can read the key and the ciphertext together; the
+ * Code running on this origin (an XSS, or another project page at the old
+ * address, maxgfr.github.io) can read the key and the ciphertext together; the
  * Content-Security-Policy is what protects against injected script.
  *
- * Every name carries the app's name: maxgfr.github.io is one origin for all
- * the account's project pages, so their storage is shared.
+ * Every name carries the app's name: the old address is one origin for all
+ * the account's project pages, so their storage there is shared.
  */
 
 export interface StoredAISettings extends AISettings {

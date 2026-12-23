@@ -74,7 +74,6 @@ jobs:
       - name: Build static export for GitHub Pages
         run: pnpm exec next build
         env:
-          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
           NEXT_OUTPUT_MODE: export
           NODE_ENV: production
 

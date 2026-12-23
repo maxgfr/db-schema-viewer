@@ -153,7 +153,7 @@ Outputs JSON rows for every table, respecting foreign keys. `--rows, -r` default
 db-schema-toolkit share <file>
 ```
 
-Prints a `https://maxgfr.github.io/db-schema-viewer/#d=...` URL that opens the schema in the web viewer. The schema is compressed into the URL fragment, never uploaded.
+Prints a `https://db-schema-viewer.maxgfr.fr/#d=...` URL that opens the schema in the web viewer. The schema is compressed into the URL fragment, never uploaded.
 
 #### `help` / `version`
 

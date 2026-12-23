@@ -118,7 +118,7 @@ Generates fake data from a schema, following foreign keys. Output is a JSON arra
 db-schema-toolkit share <file>
 ```
 
-Outputs a URL that opens the schema in the web viewer (https://maxgfr.github.io/db-schema-viewer/). The schema is compressed into the `#d=` fragment, not uploaded.
+Outputs a URL that opens the schema in the web viewer (https://db-schema-viewer.maxgfr.fr/). The schema is compressed into the `#d=` fragment, not uploaded.
 
 ### help / version
 
@@ -202,7 +202,7 @@ const diff = diffSchemas(oldDiagram, newDiagram);
 
 - npm: https://www.npmjs.com/package/db-schema-toolkit
 - GitHub: https://github.com/maxgfr/db-schema-viewer/tree/main/packages/db-schema-toolkit
-- Web app: https://maxgfr.github.io/db-schema-viewer
+- Web app: https://db-schema-viewer.maxgfr.fr/
 
 ## Library compatibility and cancellation
 

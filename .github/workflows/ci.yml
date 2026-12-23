@@ -80,18 +80,14 @@ jobs:
       - name: Write models.json
         run: pnpm fetch-models
 
-      - name: Build static site with deployment base path
+      - name: Build static site
         run: pnpm exec next build
-        env:
-          NEXT_PUBLIC_BASE_PATH: /db-schema-viewer
 
       - name: Install test browsers
         run: pnpm exec playwright install --with-deps chromium firefox webkit
 
       - name: Browser journeys
         run: pnpm test:e2e
-        env:
-          NEXT_PUBLIC_BASE_PATH: /db-schema-viewer
 
       # What deploy.yml publishes once every job here has passed. Before the standalone build, which
       # is for Docker.

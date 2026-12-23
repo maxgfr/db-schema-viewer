@@ -4,9 +4,9 @@ import { createProject, ProjectSchema, type Project } from "@/lib/project/projec
 import { deleteChallengeHistory, pruneChallengeHistory } from "@/lib/storage/challenge-history";
 
 /*
- * Projects live in IndexedDB. The app is served from maxgfr.github.io, an origin shared by every
- * project page of the account: localStorage there is a single ~5 MB quota for all of them, which
- * another site can fill, and too small for whole projects with their source anyway.
+ * Projects live in IndexedDB. localStorage is a single ~5 MB quota per origin: too small for whole
+ * projects with their source, and at the old address, maxgfr.github.io, shared by every project
+ * page of the account, so another site can fill it.
  */
 const DB_NAME = "db-schema-viewer-projects";
 /** id → project record (a versioned project, or a diagram saved by an older version). */
