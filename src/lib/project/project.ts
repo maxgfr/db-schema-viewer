@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Diagram } from "db-schema-toolkit";
+import { Diagram, withoutDataRows } from "db-schema-toolkit";
 
 export const AnnotationSchema = z.object({
   id: z.string(), text: z.string(), x: z.number(), y: z.number(),
@@ -35,7 +35,10 @@ export function createProject(diagram: Diagram): Project {
 
 /** Explicit whitelist: credentials, chats and dump rows never enter project files. */
 export function serializeProject(project: Project): string {
-  return JSON.stringify(ProjectSchema.parse(project), null, 2);
+  const exported = ProjectSchema.parse(project);
+  // The source of a project imported from a dump holds its rows
+  if (exported.diagram.sourceContent !== undefined) exported.diagram.sourceContent = withoutDataRows(exported.diagram.sourceContent);
+  return JSON.stringify(exported, null, 2);
 }
 export function parseProject(content: string): Project {
   return ProjectSchema.parse(JSON.parse(content));

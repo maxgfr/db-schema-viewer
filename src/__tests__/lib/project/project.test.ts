@@ -3,6 +3,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { createProject, parseProject, serializeProject } from "@/lib/project/project";
 import { saveProject, loadProject, listDiagrams, resetProjectStorageForTests } from "@/lib/storage/project-storage";
+import { generateShareUrl } from "@/lib/sharing/encode-state";
 import type { Diagram } from "db-schema-toolkit";
 
 const diagram: Diagram = { id: "project", name: "Project", databaseType: "postgresql", tables: [], relationships: [], createdAt: "2026-01-01", sourceContent: "CREATE TABLE test(id INT);" };
@@ -23,6 +24,19 @@ describe("project persistence", () => {
     await saveProject(project);
     expect(await loadProject(diagram.id)).toEqual(project);
     expect(await listDiagrams()).toHaveLength(1);
+  });
+  it("leaves the rows of an imported dump out of the file, and in the project", () => {
+    const sourceContent = "CREATE TABLE users(id INT, email TEXT);\nINSERT INTO users VALUES (1, 'someone@example.com');";
+    const project = createProject({ ...diagram, sourceContent });
+    const json = serializeProject(project);
+    expect(json).not.toContain("someone@example.com");
+    expect(parseProject(json).diagram.sourceContent).toContain("CREATE TABLE users(id INT, email TEXT);");
+    expect(project.diagram.sourceContent).toBe(sourceContent);
+    expect(generateShareUrl(project.diagram)).toBe(generateShareUrl({ ...project.diagram, sourceContent: undefined }));
+  });
+  it("opens a project file written with its rows", () => {
+    const written = createProject({ ...diagram, sourceContent: "CREATE TABLE a(id INT);\nINSERT INTO a VALUES (1);" });
+    expect(parseProject(JSON.stringify(written))).toEqual(written);
   });
   it("reads a diagram saved before projects had a version, and upgrades it on save", async () => {
     localStorage.setItem("db-schema-viewer-diagram-project", JSON.stringify(diagram));

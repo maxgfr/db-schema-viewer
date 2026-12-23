@@ -45,12 +45,16 @@ const PSQL_LINES = /^COPY\s[^;]*\bFROM\s+stdin\b[^;]*;[\s\S]*?^\\\.$|^\\.*$/gim;
 
 const DOLLAR_QUOTE = /^(?:\$\$|\$[A-Za-z_]\w*\$)/;
 
-/**
- * Split SQL on `;` while ignoring semicolons inside quoted strings,
- * quoted identifiers and PostgreSQL dollar-quoted bodies.
- */
 export function splitSQLStatements(sql: string): string[] {
-  const statements: string[] = [];
+  return splitSQLSpans(sql).map(([start, end]) => sql.slice(start, end).trim()).filter((s) => s.length > 0);
+}
+
+/**
+ * Where each statement starts and ends (its `;` left out): split on `;` while ignoring
+ * semicolons inside quoted strings, quoted identifiers and PostgreSQL dollar-quoted bodies.
+ */
+export function splitSQLSpans(sql: string): [start: number, end: number][] {
+  const statements: [number, number][] = [];
   let start = 0;
   let i = 0;
   while (i < sql.length) {
@@ -70,13 +74,13 @@ export function splitSQLStatements(sql: string): string[] {
       const end = sql.indexOf(delimiter, i + delimiter.length);
       i = end === -1 ? sql.length : end + delimiter.length;
     } else if (char === ";") {
-      statements.push(sql.slice(start, i));
+      statements.push([start, i]);
       i++;
       start = i;
     } else i++;
   }
-  statements.push(sql.slice(start));
-  return statements.map((s) => s.trim()).filter((s) => s.length > 0);
+  statements.push([start, sql.length]);
+  return statements;
 }
 
 function preprocessStatement(stmt: string, dbType: DatabaseType): string | null {
