@@ -244,3 +244,41 @@ ALTER TABLE public.posts ADD CONSTRAINT fk_author FOREIGN KEY (author_id) REFERE
     expect(targetOf(diagram, "posts")).toBe("auth.users");
   });
 });
+
+describe("keys written after the columns, in a table that the parser cannot read", () => {
+  // A column of an enum type is enough for it
+  const sql = `
+    CREATE TYPE order_status AS ENUM ('new', 'paid');
+    CREATE TABLE orders (
+      ref VARCHAR(20),
+      year INT,
+      email TEXT,
+      status order_status NOT NULL DEFAULT 'new',
+      PRIMARY KEY (ref, "year"),
+      CONSTRAINT orders_status_year_key UNIQUE (status, year),
+      UNIQUE (email)
+    );
+  `;
+
+  it("keeps the primary key and the unique constraints", () => {
+    const table = parseSQLWithType(sql, "postgresql").tables[0]!;
+    expect(table.fields.filter((f) => f.primaryKey).map((f) => f.name)).toEqual(["ref", "year"]);
+    expect(table.fields.filter((f) => f.nullable).map((f) => f.name)).toEqual(["email"]);
+    expect(table.fields.filter((f) => f.unique).map((f) => f.name)).toEqual(["email"]);
+    expect(table.indexes.map(({ name, columns, unique }) => ({ name, columns, unique }))).toEqual([
+      { name: "orders_status_year_key", columns: ["status", "year"], unique: true },
+      { name: "uq_orders_email", columns: ["email"], unique: true },
+    ]);
+  });
+
+  it("keeps them in a Snowflake and a BigQuery schema", () => {
+    const table = parseSQLWithType("CREATE TABLE t (a NUMBER, b VARCHAR, PRIMARY KEY (a, b), CONSTRAINT k UNIQUE (b) NOT ENFORCED);", "snowflake").tables[0]!;
+    expect(table.fields.map((f) => [f.name, f.primaryKey])).toEqual([["a", true], ["b", true]]);
+    expect(table.indexes.map((index) => index.name)).toEqual(["k"]);
+  });
+
+  it("does not take a unique key on the start of a text for one on the text", () => {
+    const table = parseSQLWithType("CREATE TABLE t (id my_type, body TEXT, UNIQUE KEY k (body(10)));", "mysql").tables[0]!;
+    expect(table.fields.find((f) => f.name === "body")!.unique).toBe(false);
+  });
+});

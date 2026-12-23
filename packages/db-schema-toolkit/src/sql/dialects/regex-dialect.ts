@@ -1,6 +1,7 @@
 import type { DatabaseType, DBCheck } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedRelationship } from "../../parsing/types";
 import { sqlActions } from "../../parsing/referential-actions";
+import { addIndex } from "../add-index";
 
 // One identifier: quoted ("x", `x`, [x]) or bare. Quoted forms may hold dashes and dots.
 const IDENT = String.raw`(?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|'[^']+'|\w+)`;
@@ -41,14 +42,9 @@ export function parseWithRegex(sql: string, _dbType: DatabaseType): ParseResult 
     const tableRels = parseInlineFK(body, tableName);
     relationships.push(...tableRels);
 
-    tables.push({
-      name: tableName,
-      schema,
-      columns,
-      indexes: [],
-      checks,
-      isView: false,
-    });
+    const table: ParsedTable = { name: tableName, schema, columns, indexes: [], checks, isView: false };
+    applyTableKeys(table, body);
+    tables.push(table);
   }
 
   // Match CREATE VIEW
@@ -350,6 +346,36 @@ function parseColumns(body: string): ParsedColumn[] {
   }
 
   return columns;
+}
+
+const TABLE_KEY = new RegExp(
+  String.raw`^(?:CONSTRAINT\s+(${IDENT})\s+)?(PRIMARY\s+KEY|UNIQUE)\b(?:\s+(?:KEY|INDEX|(?:NON)?CLUSTERED|NULLS\s+(?:NOT\s+)?DISTINCT)\b)*(?:\s+(${IDENT}))?\s*(?=\()`,
+  "i",
+);
+const KEY_COLUMN = new RegExp(String.raw`^(${IDENT})(?:\s+(?:ASC|DESC))?$`, "i");
+
+/** The primary key and the unique constraints written after the columns. */
+function applyTableKeys(table: ParsedTable, body: string): void {
+  for (const part of splitTopLevel(body)) {
+    const head = TABLE_KEY.exec(part);
+    if (!head) continue;
+    const parts = splitTopLevel(part.slice(head[0].length + 1, findClosingParen(part, head[0].length)));
+    const names = parts.map((column) => KEY_COLUMN.exec(column)?.[1]);
+    // MySQL's `name(10)`: unique on 10 characters is not unique on the column
+    if (names.some((name) => !name)) continue;
+    const columns = names.map((name) => unquote(name!));
+    if (/^unique/i.test(head[2]!)) {
+      const name = head[1] ?? head[3];
+      addIndex(table, name && unquote(name), columns, true);
+      continue;
+    }
+    for (const col of table.columns) {
+      if (columns.some((name) => name.toLowerCase() === col.name.toLowerCase())) {
+        col.primaryKey = true;
+        col.nullable = false;
+      }
+    }
+  }
 }
 
 function parseInlineFK(body: string, tableName: string): ParsedRelationship[] {

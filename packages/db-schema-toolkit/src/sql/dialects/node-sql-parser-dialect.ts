@@ -6,6 +6,7 @@ const exprParser = new Parser();
 import type { DatabaseType, DBCheck } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedIndex, ParsedRelationship, ReferentialActions } from "../../parsing/types";
 import { referentialActions } from "../../parsing/referential-actions";
+import { addIndex } from "../add-index";
 import { droppedTables, parseWithRegex, takeChecks } from "./regex-dialect";
 
 
@@ -369,24 +370,6 @@ function dropTable(table: ParsedTable | undefined, tables: ParsedTable[], relati
   for (const col of tables.flatMap((t) => t.columns)) {
     if (col.references && names.includes(col.references.table)) col.references = undefined;
   }
-}
-
-/** Adds an index on columns of the table; false when the table lacks one of them. */
-function addIndex(table: ParsedTable | undefined, name: string | undefined, names: string[], unique: boolean): boolean {
-  if (!table || names.length === 0) return false;
-  const columns = names.map((column) => table.columns.find((c) => c.name === column) ?? table.columns.find((c) => c.name.toLowerCase() === column.toLowerCase()));
-  if (columns.some((column) => !column)) return false;
-  const index: ParsedIndex = {
-    name: name ?? `${unique ? "uq" : "idx"}_${table.name}_${names.join("_")}`,
-    columns: columns.map((column) => column!.name),
-    unique,
-  };
-  if (!table.indexes.some((other) => other.name === index.name)) {
-    table.indexes.push(index);
-    // Together, the columns of a composite index are unique; each of them is not
-    if (unique && columns.length === 1) columns[0]!.unique = true;
-  }
-  return true;
 }
 
 /** False when there is no such table. */
