@@ -1,3 +1,13 @@
+## [3.2.4](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.3...v3.2.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* fit the home page on a phone ([e5aa5a3](https://github.com/maxgfr/db-schema-viewer/commit/e5aa5a3c705e912bae49d3f05b163124dc4654f7))
+* keep the primary key and unique constraints of a table with an enum column ([e6335cb](https://github.com/maxgfr/db-schema-viewer/commit/e6335cb6088f4959c38d57bd5434b9c3ca05bd3a))
+* read the native types and the lists of a Prisma schema ([19849df](https://github.com/maxgfr/db-schema-viewer/commit/19849df0116909660f8745736f16d149be2e01aa))
+* write the actions of the foreign keys in DBML ([7e837eb](https://github.com/maxgfr/db-schema-viewer/commit/7e837eb0d227f1d65148591974ca42a5cc73c9e5))
+
 ## [3.2.3](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.2...v3.2.3) (2026-12-23)
 
 
