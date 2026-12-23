@@ -191,9 +191,12 @@ function splitTopLevel(body: string): string[] {
   return parts;
 }
 
-/** Read a type name followed by optional `<…>` and `(…)` sections. */
+const TYPE_NAME = /^(?:double\s+precision|(?:national\s+)?(?:character|char)\s+varying|bit\s+varying|(?:(?:"[^"]+"|\w+)\.)*(?:"[^"]+"|\w+))/i;
+const TYPE_END = /^(?:\s+with\s+time\s+zone|(?:\s+(?:unsigned|zerofill))+)?(?:\s*\[\d*\])*/i;
+
+/** Read a type name followed by optional `<…>` and `(…)` sections, then what else belongs to it: `unsigned`, `[]`. */
 function readType(text: string): string {
-  const head = text.match(/^\w+/);
+  const head = text.match(TYPE_NAME);
   if (!head) return "";
   let end = head[0].length;
   for (const [open, close] of [["<", ">"], ["(", ")"]] as const) {
@@ -208,7 +211,20 @@ function readType(text: string): string {
       }
     }
   }
+  end += text.slice(end).match(TYPE_END)![0].length;
   return text.slice(0, end).trim();
+}
+
+/** A default that is one text, one number, one word or one call, with its cast. */
+const DEFAULT = /(?<!\b(?:BY|SET)\s+)\bDEFAULT\s+('(?:[^']|'')*'|-?[\d.]+|[\w.]+(?:\s*\([^()]*\))?)((?:\s*::\s*[\w.]+(?:\s*\[\])*)*)/i;
+const NUMBERED = /\b(?:AUTO_?INCREMENT|IDENTITY)\b/i;
+
+function readDefault(modifiers: string): string | undefined {
+  const [, value, cast] = DEFAULT.exec(modifiers.split(/\b(?:REFERENCES|CHECK|COMMENT)\b/i)[0]!) ?? [];
+  if (value === undefined) return NUMBERED.test(modifiers) ? "autoincrement()" : undefined;
+  if (cast) return value + cast;
+  if (/^null$/i.test(value)) return undefined;
+  return value.startsWith("'") ? value.slice(1, -1) : value;
 }
 
 const COLUMN_HEAD = new RegExp(String.raw`^(${IDENT})\s+`);
@@ -239,6 +255,7 @@ function parseColumns(body: string): ParsedColumn[] {
       primaryKey: /PRIMARY\s+KEY/i.test(modifiers),
       unique: /\bUNIQUE\b/i.test(modifiers),
       nullable: !/NOT\s+NULL/i.test(modifiers),
+      default: readDefault(modifiers),
     };
 
     const ref = modifiers.match(INLINE_REFERENCES);

@@ -178,10 +178,16 @@ function extractType(colDef: any): string {
     const scale = colDef.definition.scale;
     type += typeof scale === "number" ? `(${size},${scale})` : `(${size})`;
   }
-  // suffix is often an array in pg dialect
-  if (colDef.definition.suffix && typeof colDef.definition.suffix === "string") {
-    type += ` ${colDef.definition.suffix}`;
+  // ENUM('a','b'): the values are as written, with '' for a quote
+  const values = colDef.definition.expr?.value;
+  if (Array.isArray(values) && values.length > 0 && values.every((v: any) => v?.type === "single_quote_string")) {
+    type += `(${values.map((v: any) => `'${v.value}'`).join(",")})`;
   }
+  // UNSIGNED, WITH TIME ZONE. A type is without time zone when it does not say
+  const suffix = [colDef.definition.suffix ?? []].flat().join(" ");
+  if (suffix && !/^without\b/i.test(suffix)) type += ` ${suffix}`;
+  const array = colDef.definition.array;
+  if (array) type += "[]".repeat(array.dimension ?? 1);
   return type;
 }
 
@@ -203,6 +209,11 @@ function isPrimaryKey(colDef: any): boolean {
 function isUnique(colDef: any): boolean {
   // The parser writes the keyword it read: "unique", or "unique key" in MySQL
   return colDef?.unique === true || /^unique/i.test(colDef?.unique ?? colDef?.unique_or_primary ?? "");
+}
+
+/** AUTO_INCREMENT, IDENTITY(1,1), GENERATED ... AS IDENTITY: the marker that the other formats give for it. */
+function isNumberedByDatabase(colDef: any): boolean {
+  return !!colDef?.auto_increment || /\bidentity\b/i.test(colDef?.generated_by_default?.value ?? "");
 }
 
 function getDefault(colDef: any, dialect: string): string | undefined {
@@ -410,7 +421,7 @@ function parseColumn(def: any, dialect: string): ParsedColumn {
     primaryKey: isPrimaryKey(def),
     unique: isUnique(def),
     nullable: isNullable(def),
-    default: getDefault(def, dialect),
+    default: getDefault(def, dialect) ?? (isNumberedByDatabase(def) ? "autoincrement()" : undefined),
   };
 }
 

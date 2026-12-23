@@ -76,7 +76,7 @@ function TableNodeComponent({ data }: NodeProps) {
             >
               {field.name}
             </span>
-            <span className="font-mono text-[10px] text-muted-foreground">
+            <span title={field.type} className="max-w-1/2 truncate font-mono text-[10px] text-muted-foreground">
               {field.type}
             </span>
             {!field.nullable && (

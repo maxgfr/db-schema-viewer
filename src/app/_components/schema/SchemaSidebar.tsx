@@ -254,7 +254,7 @@ export function SchemaSidebar({
                             <span className="truncate text-foreground/80">
                               <HighlightMatch text={field.name} term={searchTerm} />
                             </span>
-                            <span className="ml-auto font-mono text-muted-foreground">
+                            <span title={field.type} className="ml-auto max-w-1/2 truncate font-mono text-muted-foreground">
                               {field.type}
                             </span>
                           </div>

@@ -100,7 +100,9 @@ describe("defaults in the exported SQL", () => {
     const written = [...exported.matchAll(/^ {2}\W(\w+)\W .* DEFAULT (.*?),?$/gm)].map((m) => [m[1], m[2]!.toLowerCase()]);
     expect(Object.fromEntries(written)).toEqual({
       status: "'active'", note: "'it''s; new'", word: "'user name'", empty: "''", born: "'2024-01-31'",
-      n: "-3", ratio: "0.5", yes: "true", nothing: "null", code: "'007'", who: "'user'", made: "current_timestamp", seen: "now()",
+      n: "-3", ratio: "0.5", yes: "true", nothing: "null", code: "'007'", who: "'user'", made: "current_timestamp",
+      // SQLite has no now()
+      seen: type === "sqlite" ? "current_timestamp" : "now()",
     });
   });
 
@@ -108,7 +110,12 @@ describe("defaults in the exported SQL", () => {
     const exported = exportDiagramToSQL(parsePrismaSchema(`enum Role {\n  USER\n}\nmodel A {\n  id String @id @default(uuid())\n  name String @default("new one")\n  role Role @default(USER)\n}`), "postgresql");
     expect(exported).toContain("DEFAULT 'new one'");
     expect(exported).toContain("DEFAULT 'USER'");
-    expect(exported).toContain("DEFAULT uuid()");
+    expect(exported).toContain("DEFAULT gen_random_uuid()");
+  });
+
+  it("leaves out the identifiers that Prisma makes itself", () => {
+    const exported = exportDiagramToSQL(parsePrismaSchema("model A {\n  id String @id @default(cuid())\n  code String @default(nanoid(8))\n}"), "postgresql");
+    expect(exported).not.toContain("DEFAULT");
   });
 });
 

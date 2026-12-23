@@ -1,4 +1,5 @@
 import type { Diagram, DBTable, DBField, DatabaseType } from "../domain";
+import { arrayDefault, arrayDimensions, baseType, elementType, enumValues, isGeneratedMarker, isIntegerType, isUnsigned } from "../export/column-utils";
 
 const TYPE_MAP: Record<string, Partial<Record<DatabaseType, string>>> = {
   serial: { mysql: "INT AUTO_INCREMENT", sqlite: "INTEGER", bigquery: "INT64" },
@@ -17,15 +18,69 @@ const TYPE_MAP: Record<string, Partial<Record<DatabaseType, string>>> = {
   "double precision": { bigquery: "FLOAT64" },
   numeric: { bigquery: "NUMERIC" },
   bytea: { mysql: "BLOB", sqlite: "BLOB", bigquery: "BYTES" },
+  "timestamp with time zone": { mysql: "TIMESTAMP", sqlite: "TEXT", bigquery: "TIMESTAMP" },
+  "time with time zone": { mysql: "TIME", sqlite: "TEXT", bigquery: "TIME" },
 };
 
+/** MySQL types that PostgreSQL does not have. */
+const POSTGRES_TYPES: Record<string, string> = {
+  tinyint: "SMALLINT",
+  mediumint: "INTEGER",
+  double: "DOUBLE PRECISION",
+  datetime: "TIMESTAMP",
+  year: "SMALLINT",
+  tinytext: "TEXT",
+  mediumtext: "TEXT",
+  longtext: "TEXT",
+  tinyblob: "BYTEA",
+  blob: "BYTEA",
+  mediumblob: "BYTEA",
+  longblob: "BYTEA",
+  binary: "BYTEA",
+  varbinary: "BYTEA",
+};
+
+/** The next larger type, for the numbers that only an unsigned column holds. */
+const WIDER: Record<string, string> = { tinyint: "SMALLINT", smallint: "INTEGER", mediumint: "INTEGER", int: "BIGINT", integer: "BIGINT" };
+
 function mapType(type: string, targetDb: DatabaseType): string {
-  const lower = type.toLowerCase().replace(/\(.*\)/, "").trim();
+  if (arrayDimensions(type) > 0) return mapArray(type, targetDb);
+  const lower = baseType(type).toLowerCase();
   const mapped = TYPE_MAP[lower];
   if (mapped?.[targetDb]) {
     return mapped[targetDb]!;
   }
+  if ((enumValues(type) || lower === "set") && !MYSQL_FAMILY.includes(targetDb)) return mapType("TEXT", targetDb);
+  if (POSTGRES_FAMILY.includes(targetDb)) {
+    if (isUnsigned(type) && WIDER[lower]) return WIDER[lower]!;
+    if (POSTGRES_TYPES[lower]) return POSTGRES_TYPES[lower]!;
+  }
+  if (!MYSQL_FAMILY.includes(targetDb)) {
+    // The width that MySQL writes, INT(11), is not a size
+    const sized = isIntegerType(type) ? type.replace(/\s*\(.*\)/, "") : type;
+    return sized.replace(/\s+(?:unsigned|zerofill)\b/gi, "");
+  }
   return type;
+}
+
+/** Only the PostgreSQL family writes `text[]`. */
+function mapArray(type: string, targetDb: DatabaseType): string {
+  const element = () => mapType(elementType(type), targetDb);
+  switch (targetDb) {
+    case "mysql":
+    case "mariadb":
+      return "JSON";
+    case "sqlite":
+      return "TEXT";
+    case "snowflake":
+      return "ARRAY";
+    case "bigquery":
+      return `ARRAY<${element()}>`;
+    case "clickhouse":
+      return `Array(${element()})`;
+    default:
+      return type;
+  }
 }
 
 const RESERVED = new Set(
@@ -62,22 +117,13 @@ function quoteIdentifier(name: string, dbType: DatabaseType): string {
 const WITHOUT_INDEXES: readonly DatabaseType[] = ["bigquery", "snowflake", "clickhouse"];
 
 const POSTGRES_FAMILY: readonly DatabaseType[] = ["postgresql", "supabase", "cockroachdb"];
+const MYSQL_FAMILY: readonly DatabaseType[] = ["mysql", "mariadb"];
+
+/** An `ENUM('a','b')` is a text there, with a check on its values. */
+const CHECKED_ENUMS: readonly DatabaseType[] = [...POSTGRES_FAMILY, "sqlite"];
 
 /** Placeholder enum type emitted by Prisma/Drizzle parsers when values are unknown, e.g. `ENUM(Status)`. */
 const VALUELESS_ENUM = /^ENUM\((\w+)\)$/i;
-
-/** Default markers meaning "the database generates this value" (Kysely `Generated<>`, Prisma `autoincrement()`). */
-function isGeneratedMarker(value: string | undefined): boolean {
-  if (value === undefined) return false;
-  const lower = value.trim().toLowerCase();
-  return lower === "auto" || lower === "autoincrement()";
-}
-
-function isIntegerType(type: string): boolean {
-  return /^(int|integer|smallint|bigint|tinyint|mediumint|int2|int4|int8)$/i.test(
-    type.replace(/\(.*\)/, "").trim(),
-  );
-}
 
 /** Numbers and booleans: a default that is not recognised below is an expression, not a text. */
 function isNumericOrBoolean(type: string): boolean {
@@ -94,10 +140,29 @@ const SQL_VALUE = new RegExp([
   String.raw`^array\s*\[`,
 ].join("|"), "i");
 
+/** What PostgreSQL alone reads in a default, casts and functions, as SQLite and MySQL write it, or left out. */
+function portableDefault(value: string | undefined, targetDb: DatabaseType): string | undefined {
+  // Prisma makes these itself: no database has the function
+  if (/^(?:cuid|ulid|nanoid)\(\d*\)$/i.test(value ?? "")) return undefined;
+  if (/^uuid\(\d*\)$/i.test(value ?? "") && POSTGRES_FAMILY.includes(targetDb)) return "gen_random_uuid()";
+  const sqlite = targetDb === "sqlite";
+  if (value === undefined || !(sqlite || MYSQL_FAMILY.includes(targetDb))) return value;
+  const uncast = value.replace(/^('(?:[^']|'')*'|-?[\d.]+)\s*::.*$/s, "$1");
+  if (/^now\(\)$/i.test(uncast)) return sqlite ? "CURRENT_TIMESTAMP" : uncast;
+  if (/^(?:gen_random_uuid|uuid_generate_v4|uuid)\(\)$/i.test(uncast)) return sqlite ? undefined : "(UUID())";
+  // A function that the other database may not have stops the whole CREATE TABLE
+  if (/^nextval\(/i.test(uncast) || (sqlite && /^[\w.]+\(/.test(uncast))) return undefined;
+  return uncast;
+}
+
 /** The parsers drop the quotes of a text default. An empty one is a default too. */
-function defaultValue(field: DBField): string | undefined {
+function defaultValue(field: DBField, targetDb: DatabaseType): string | undefined {
+  if (arrayDimensions(field.type) > 0) {
+    // Written as another type elsewhere: the text '{a,b}' means nothing there
+    return POSTGRES_FAMILY.includes(targetDb) || targetDb === "generic" ? arrayDefault(field) : undefined;
+  }
   const value = field.default;
-  if (value === undefined || SQL_VALUE.test(value.trim())) return value;
+  if (value === undefined || SQL_VALUE.test(value.trim())) return portableDefault(value?.trim(), targetDb);
   // Not a text for a number or a boolean column
   if (isNumericOrBoolean(field.type)) return value.trim() || undefined;
   // Prisma keeps its own quotes; SQL sources keep '' for a quote
@@ -210,11 +275,11 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
     const autoIncrement = generated && isIntegerType(field.type);
     let type = columnType(field, targetDb);
     const suffixes: string[] = [];
-    const value = generated ? undefined : defaultValue(field);
+    const value = generated ? undefined : defaultValue(field, targetDb);
     let defaultClause = value === undefined ? "" : `DEFAULT ${value}`;
 
     if (autoIncrement) {
-      const base = field.type.replace(/\(.*\)/, "").trim().toUpperCase();
+      const base = mapType(field.type, targetDb).toUpperCase();
       if (POSTGRES_FAMILY.includes(targetDb)) {
         type = base === "BIGINT" || base === "INT8" ? "BIGSERIAL" : base === "SMALLINT" || base === "INT2" ? "SMALLSERIAL" : "SERIAL";
       } else if (targetDb === "mysql" || targetDb === "mariadb") {
@@ -238,6 +303,8 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
     if (!field.nullable && !(inlinePrimaryKey && field.primaryKey)) parts.push("NOT NULL");
     if (field.unique && !field.primaryKey && !uniqueByIndex.has(field.name)) parts.push("UNIQUE");
     if (defaultClause) parts.push(defaultClause);
+    const values = CHECKED_ENUMS.includes(targetDb) ? enumValues(field.type) : undefined;
+    if (values) parts.push(`CHECK (${quoteIdentifier(field.name, targetDb)} IN (${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(", ")}))`);
     parts.push(...suffixes);
 
     fieldDefs.push(parts.join(" "));

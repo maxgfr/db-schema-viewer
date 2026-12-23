@@ -1,4 +1,5 @@
 import type { Diagram } from "../domain";
+import { isGeneratedMarker } from "./column-utils";
 
 /**
  * Export a Diagram to DBML (Database Markup Language) format.
@@ -15,7 +16,7 @@ export function exportDiagramToDBML(diagram: Diagram): string {
     lines.push(`${keyword} ${schemaPrefix}${table.name} {`);
 
     for (const field of table.fields) {
-      const type = field.type || "varchar";
+      const type = dbmlType(field.type || "varchar");
       const attrs = buildAttributes(field);
       const attrStr = attrs.length > 0 ? ` [${attrs.join(", ")}]` : "";
       lines.push(`  ${field.name} ${type}${attrStr}`);
@@ -101,10 +102,16 @@ function buildAttributes(field: {
   if (field.primaryKey) attrs.push("pk");
   if (field.unique && !field.primaryKey) attrs.push("unique");
   if (!field.nullable && !field.primaryKey) attrs.push("not null");
-  if (field.default) attrs.push(`default: ${formatDefault(field.default)}`);
+  if (isGeneratedMarker(field.default)) attrs.push("increment");
+  else if (field.default) attrs.push(`default: ${formatDefault(field.default)}`);
   if (field.comment) attrs.push(`note: ${dbmlString(field.comment)}`);
 
   return attrs;
+}
+
+/** A type of several words, or with texts in it, is written between quotes. */
+function dbmlType(type: string): string {
+  return /^[\w.]+(?:\([\d\s,]*\))?(?:\[\d*\])*$/.test(type) ? type : `"${type.replace(/"/g, "")}"`;
 }
 
 /** DBML string literal: single-quoted with backslash escapes. */

@@ -205,7 +205,7 @@ function parseDBMLColumns(body: string): DBMLColumn[] {
     if (/^Note\s*[:{]/i.test(line)) continue;
 
     const colMatch = line.match(
-      /^(\w+)\s+([\w().,\s]+?)(?:\s*\[([^\]]*)\])?\s*$/,
+      /^(\w+)\s+("[^"]+"(?:\[\d*\])*|[\w().,\s]+?(?:\[\d*\])*)(?:\s*\[([^\]]*)\])?\s*$/,
     );
     if (!colMatch) continue;
 
@@ -213,7 +213,7 @@ function parseDBMLColumns(body: string): DBMLColumn[] {
 
     columns.push({
       name: colMatch[1]!,
-      type: colMatch[2]!.trim().toUpperCase(),
+      type: readType(colMatch[2]!),
       primaryKey: attrs.pk,
       unique: attrs.unique,
       nullable: attrs.nullable,
@@ -225,6 +225,12 @@ function parseDBMLColumns(body: string): DBMLColumn[] {
   }
 
   return columns;
+}
+
+/** A type that is more than one word has quotes; the values of an enum keep their case. */
+function readType(written: string): string {
+  const type = written.trim().replace(/^"([^"]+)"/, "$1");
+  return type.replace(/'[^']*'|[^']+/g, (part) => part.startsWith("'") ? part : part.toUpperCase());
 }
 
 interface ParsedAttributes {
@@ -373,7 +379,7 @@ function dbmlColumnsToShared(
     primaryKey: col.primaryKey,
     unique: col.unique,
     nullable: col.nullable,
-    default: col.default,
+    default: col.default ?? (col.increment ? "autoincrement()" : undefined),
     comment: col.note,
     // Inline refs are handled via collectAllRefs, not on ParsedColumn
     references: col.ref

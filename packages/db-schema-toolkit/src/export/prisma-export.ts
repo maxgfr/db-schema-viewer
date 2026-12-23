@@ -1,6 +1,6 @@
 import type { Diagram, DBTable, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
-import { baseType, columnIndexes, statedActions, typeArguments } from "./column-utils";
+import { arrayDefault, arrayDimensions, baseType, columnIndexes, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, statedActions, typeArguments } from "./column-utils";
 
 /**
  * Naively singularize a word (handles common English plural suffixes).
@@ -60,14 +60,6 @@ function mapDatabaseTypeToProvider(dbType: string): string {
 }
 
 /**
- * Check if a SQL type represents an auto-incrementing column.
- */
-function isAutoIncrement(sqlType: string): boolean {
-  const upper = sqlType.toUpperCase();
-  return upper === "SERIAL" || upper === "BIGSERIAL" || upper === "SMALLSERIAL" || upper.includes("AUTO_INCREMENT");
-}
-
-/**
  * Map a SQL type string to a Prisma scalar type.
  */
 function mapSqlTypeToPrisma(sqlType: string): string {
@@ -124,6 +116,20 @@ function mapSqlTypeToPrisma(sqlType: string): string {
   }
 }
 
+const UNSIGNED_TYPES: Record<string, string> = {
+  TINYINT: "UnsignedTinyInt",
+  SMALLINT: "UnsignedSmallInt",
+  MEDIUMINT: "UnsignedMediumInt",
+  INT: "UnsignedInt",
+  INTEGER: "UnsignedInt",
+  BIGINT: "UnsignedBigInt",
+};
+
+/** Only these have lists of scalars, of one dimension. */
+function isList(sqlType: string, provider: string): boolean {
+  return arrayDimensions(sqlType) === 1 && (provider === "postgresql" || provider === "cockroachdb");
+}
+
 /**
  * The `@db` attribute that keeps what the Prisma scalar alone would lose: a length, a precision,
  * a time zone. Nothing where the scalar already gives the type, nor in SQLite, which has none.
@@ -136,6 +142,10 @@ function nativeType(sqlType: string, provider: string): string | undefined {
 
   if (base === "DECIMAL" || base === "NUMERIC") return withArgs("Decimal");
   if (base === "DATE") return "@db.Date";
+  if (provider === "mysql" && isUnsigned(sqlType)) {
+    const name = UNSIGNED_TYPES[base];
+    if (name) return `@db.${name}`;
+  }
   if (provider !== "mysql") {
     if (base === "UUID") return "@db.Uuid";
     if (base === "TIMESTAMPTZ" || base === "TIMESTAMP WITH TIME ZONE") return withArgs("Timestamptz") ?? "@db.Timestamptz";
@@ -168,8 +178,13 @@ function buildFieldAttributes(field: DBField, compositePrimaryKey: boolean, uniq
     attrs.push("@id");
   }
 
-  if (isAutoIncrement(field.type)) {
+  if (isAutoIncrement(field)) {
     attrs.push("@default(autoincrement())");
+  } else if (isGeneratedMarker(field.default)) {
+    if (mapSqlTypeToPrisma(field.type) === "DateTime") attrs.push("@default(now())");
+  } else if (isList(field.type, provider)) {
+    const value = arrayDefault(field);
+    if (value) attrs.push(isEmptyArray(value) ? "@default([])" : `@default(dbgenerated(${JSON.stringify(value)}))`);
   } else if (field.default !== undefined && field.default !== "") {
     const defVal = String(field.default);
     if (defVal.toLowerCase() === "uuid()" || defVal.toLowerCase() === "gen_random_uuid()") {
@@ -313,9 +328,11 @@ export function exportDiagramToPrisma(diagram: Diagram): string {
     for (const field of table.fields) {
       const prismaType = mapSqlTypeToPrisma(field.type);
       const camelName = toCamelCase(field.name);
-      const nullable = field.nullable && !field.primaryKey ? "?" : "";
+      // A list is empty, never null
+      const list = isList(field.type, provider);
+      const suffix = list ? "[]" : field.nullable && !field.primaryKey ? "?" : "";
       const attrs = buildFieldAttributes(field, compositePrimaryKey, field.unique || uniqueColumns.has(field.name), provider);
-      lines.push(`  ${camelName} ${prismaType}${nullable}${attrs}`);
+      lines.push(`  ${camelName} ${prismaType}${suffix}${attrs}`);
     }
 
     // Relation fields where this table is the SOURCE (has the FK)

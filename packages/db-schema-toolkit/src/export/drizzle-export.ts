@@ -1,6 +1,6 @@
 import type { Diagram, DBTable, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
-import { baseType, columnIndexes, statedActions, typeArguments } from "./column-utils";
+import { arrayDefault, arrayDimensions, baseType, columnIndexes, enumValues, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, statedActions, typeArguments } from "./column-utils";
 
 type DrizzleDialect = "pg" | "mysql" | "sqlite";
 
@@ -238,12 +238,20 @@ function mapSqlTypeToDrizzle(sqlType: string, dialect: DrizzleDialect): { builde
   }
 }
 
-/**
- * Check if a SQL type represents an auto-incrementing column.
- */
-function isAutoIncrement(sqlType: string): boolean {
-  const upper = sqlType.toUpperCase();
-  return upper === "SERIAL" || upper === "BIGSERIAL" || upper === "SMALLSERIAL" || upper.includes("AUTO_INCREMENT");
+const SERIAL_BUILDERS: Record<string, string> = { smallint: "smallserial", integer: "serial", bigint: "bigserial" };
+
+/** The builder of a column, from its type and from who gives its value. */
+function columnBuilder(field: DBField, dialect: DrizzleDialect): ReturnType<typeof mapSqlTypeToDrizzle> {
+  const mapped = mapSqlTypeToDrizzle(field.type, dialect);
+  if (dialect === "pg" && isAutoIncrement(field)) return { ...mapped, builder: SERIAL_BUILDERS[mapped.builder] ?? mapped.builder };
+  if (dialect === "mysql") {
+    const values = enumValues(field.type);
+    if (values) return { builder: "mysqlEnum", config: JSON.stringify(values) };
+    if (isUnsigned(field.type) && /int$/.test(mapped.builder)) {
+      return { ...mapped, config: mapped.config ? mapped.config.replace(" }", ", unsigned: true }") : "{ unsigned: true }" };
+    }
+  }
+  return mapped;
 }
 
 /**
@@ -257,7 +265,7 @@ function buildColumnBuilder(
   compositePrimaryKey: boolean,
   hasUniqueIndex: boolean,
 ): ColumnBuilderInfo {
-  const { builder, lengthArg, config } = mapSqlTypeToDrizzle(field.type, dialect);
+  const { builder, lengthArg, config } = columnBuilder(field, dialect);
 
   // Build the argument string
   let args: string;
@@ -270,14 +278,21 @@ function buildColumnBuilder(
   }
 
   const chains: string[] = [];
+  const numbered = isAutoIncrement(field);
+  const dimensions = dialect === "pg" ? arrayDimensions(field.type) : 0;
+  chains.push(...Array<string>(dimensions).fill(".array()"));
 
   // Drizzle takes `.primaryKey()` on one column only: the key of several is declared after them
   const alonePrimaryKey = field.primaryKey && !compositePrimaryKey;
   if (alonePrimaryKey) {
-    chains.push(".primaryKey()");
+    chains.push(numbered && dialect === "sqlite" ? ".primaryKey({ autoIncrement: true })" : ".primaryKey()");
+  }
+  // A MySQL serial says it already
+  if (numbered && dialect === "mysql" && builder !== "serial") {
+    chains.push(".autoincrement()");
   }
 
-  if ((!field.nullable || field.primaryKey) && !alonePrimaryKey && !isAutoIncrement(field.type)) {
+  if ((!field.nullable || field.primaryKey) && !alonePrimaryKey && !numbered) {
     chains.push(".notNull()");
   }
 
@@ -287,10 +302,16 @@ function buildColumnBuilder(
   }
 
   // Handle defaults
-  if (field.default !== undefined && field.default !== "") {
+  if (isGeneratedMarker(field.default)) {
+    if (builder === "timestamp") chains.push(".defaultNow()");
+  } else if (dimensions > 0) {
+    const value = arrayDefault(field);
+    if (value) chains.push(isEmptyArray(value) ? ".default([])" : `.default(sql\`${value}\`)`);
+  } else if (field.default !== undefined && field.default !== "") {
     const defVal = String(field.default);
     if (defVal.toLowerCase() === "now()" || defVal.toLowerCase() === "current_timestamp") {
-      chains.push(".defaultNow()");
+      // MySQL's datetime has no defaultNow()
+      chains.push(builder === "datetime" ? ".default(sql`CURRENT_TIMESTAMP`)" : ".defaultNow()");
     } else if (defVal === "true" || defVal === "false") {
       chains.push(`.default(${defVal})`);
     } else if (!isNaN(Number(defVal))) {
@@ -357,7 +378,7 @@ export function exportDiagramToDrizzle(diagram: Diagram): string {
 
   for (const table of diagram.tables) {
     for (const field of table.fields) {
-      const { builder } = mapSqlTypeToDrizzle(field.type, dialect);
+      const { builder } = columnBuilder(field, dialect);
       usedBuilders.add(builder);
     }
   }
