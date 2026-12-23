@@ -113,6 +113,16 @@ describe("defaults in the exported SQL", () => {
 });
 
 describe("unique constraints", () => {
+  it.each(["postgresql", "mysql", "sqlite"] as const)("written next to the column are kept (%s)", (type) => {
+    const diagram = parseSQLWithType(`
+      CREATE TABLE users (id INT PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE, name TEXT);
+      CREATE TABLE profiles (id INT PRIMARY KEY, user_id INT UNIQUE NOT NULL REFERENCES users(id));
+    `, type);
+    expect(diagram.tables.map((t) => t.fields.filter((f) => f.unique).map((f) => f.name))).toEqual([["email"], ["user_id"]]);
+    expect(diagram.relationships.map((r) => r.cardinality)).toEqual(["one-to-one"]);
+    expect(exportDiagramToSQL(diagram, type)).toMatch(/email\W VARCHAR\(255\) NOT NULL UNIQUE/);
+  });
+
   it("do not make each column of a composite one unique", () => {
     const diagram = parseSQLWithType(`
       CREATE TABLE users (id INT PRIMARY KEY);

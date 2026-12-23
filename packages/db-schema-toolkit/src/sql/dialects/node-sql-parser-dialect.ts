@@ -201,7 +201,8 @@ function isPrimaryKey(colDef: any): boolean {
 }
 
 function isUnique(colDef: any): boolean {
-  return colDef?.unique === true || colDef?.unique_or_primary === "unique" || false;
+  // The parser writes the keyword it read: "unique", or "unique key" in MySQL
+  return colDef?.unique === true || /^unique/i.test(colDef?.unique ?? colDef?.unique_or_primary ?? "");
 }
 
 function getDefault(colDef: any, dialect: string): string | undefined {
