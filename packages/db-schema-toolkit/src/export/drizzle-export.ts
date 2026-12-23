@@ -1,5 +1,6 @@
 import type { Diagram, DBTable, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
+import { baseType, columnIndexes, statedActions, typeArguments } from "./column-utils";
 
 type DrizzleDialect = "pg" | "mysql" | "sqlite";
 
@@ -53,35 +54,32 @@ function getTableFunction(dialect: DrizzleDialect): string {
 }
 
 /**
- * Extract length from a type string like VARCHAR(255).
- */
-function extractLength(typeStr: string): number | undefined {
-  const match = typeStr.match(/\((\d+)\)/);
-  return match?.[1] ? parseInt(match[1], 10) : undefined;
-}
-
-/**
  * Map a SQL type to a Drizzle column builder for a given dialect.
  */
-function mapSqlTypeToDrizzle(sqlType: string, dialect: DrizzleDialect): { builder: string; lengthArg?: number } {
-  const upper = sqlType.toUpperCase().replace(/\(.*\)/, "").trim();
-  const length = extractLength(sqlType);
+function mapSqlTypeToDrizzle(sqlType: string, dialect: DrizzleDialect): { builder: string; lengthArg?: number; config?: string } {
+  const upper = baseType(sqlType);
+  const [length, scale] = typeArguments(sqlType);
+  const precision = length === undefined ? undefined : `{ precision: ${length}${scale === undefined ? "" : `, scale: ${scale}`} }`;
+  // Drizzle asks how to read them: a number is exact up to 2^53
+  const bigNumber = `{ mode: "number" }`;
 
   if (dialect === "pg") {
     switch (upper) {
       case "SERIAL":
-      case "SMALLSERIAL":
         return { builder: "serial" };
+      case "SMALLSERIAL":
+        return { builder: "smallserial" };
       case "BIGSERIAL":
-        return { builder: "bigserial" };
+        return { builder: "bigserial", config: bigNumber };
       case "INT":
       case "INTEGER":
-      case "SMALLINT":
-      case "TINYINT":
       case "MEDIUMINT":
         return { builder: "integer" };
+      case "SMALLINT":
+      case "TINYINT":
+        return { builder: "smallint" };
       case "BIGINT":
-        return { builder: "bigint" };
+        return { builder: "bigint", config: bigNumber };
       case "VARCHAR":
       case "CHARACTER VARYING":
       case "NVARCHAR":
@@ -95,9 +93,10 @@ function mapSqlTypeToDrizzle(sqlType: string, dialect: DrizzleDialect): { builde
       case "BOOLEAN":
       case "BOOL":
         return { builder: "boolean" };
-      case "TIMESTAMP":
       case "TIMESTAMPTZ":
       case "TIMESTAMP WITH TIME ZONE":
+        return { builder: "timestamp", config: "{ withTimezone: true }" };
+      case "TIMESTAMP":
       case "TIMESTAMP WITHOUT TIME ZONE":
         return { builder: "timestamp" };
       case "DATE":
@@ -106,12 +105,13 @@ function mapSqlTypeToDrizzle(sqlType: string, dialect: DrizzleDialect): { builde
         return { builder: "timestamp" };
       case "FLOAT":
       case "REAL":
+        return { builder: "real" };
       case "DOUBLE":
       case "DOUBLE PRECISION":
-        return { builder: "real" };
+        return { builder: "doublePrecision" };
       case "DECIMAL":
       case "NUMERIC":
-        return { builder: "decimal" };
+        return { builder: "decimal", config: precision };
       case "JSON":
         return { builder: "json" };
       case "JSONB":
@@ -132,13 +132,14 @@ function mapSqlTypeToDrizzle(sqlType: string, dialect: DrizzleDialect): { builde
         return { builder: "serial" };
       case "INT":
       case "INTEGER":
+        return { builder: "int" };
       case "SMALLINT":
       case "TINYINT":
       case "MEDIUMINT":
-        return { builder: "int" };
+        return { builder: upper.toLowerCase() };
       case "BIGINT":
       case "BIGSERIAL":
-        return { builder: "bigint" };
+        return { builder: "bigint", config: bigNumber };
       case "VARCHAR":
       case "CHARACTER VARYING":
       case "NVARCHAR":
@@ -162,13 +163,15 @@ function mapSqlTypeToDrizzle(sqlType: string, dialect: DrizzleDialect): { builde
       case "DATETIME":
         return { builder: "datetime" };
       case "FLOAT":
+        return { builder: "float" };
       case "REAL":
+        return { builder: "real" };
       case "DOUBLE":
       case "DOUBLE PRECISION":
-        return { builder: "real" };
+        return { builder: "double" };
       case "DECIMAL":
       case "NUMERIC":
-        return { builder: "decimal" };
+        return { builder: "decimal", config: precision };
       case "JSON":
       case "JSONB":
         return { builder: "json" };
@@ -252,13 +255,16 @@ function buildColumnBuilder(
   dialect: DrizzleDialect,
   fkMap: Map<string, { targetTableName: string; targetFieldName: string }>,
   compositePrimaryKey: boolean,
+  hasUniqueIndex: boolean,
 ): ColumnBuilderInfo {
-  const { builder, lengthArg } = mapSqlTypeToDrizzle(field.type, dialect);
+  const { builder, lengthArg, config } = mapSqlTypeToDrizzle(field.type, dialect);
 
   // Build the argument string
   let args: string;
   if (lengthArg !== undefined) {
     args = `"${field.name}", { length: ${lengthArg} }`;
+  } else if (config) {
+    args = `"${field.name}", ${config}`;
   } else {
     args = `"${field.name}"`;
   }
@@ -275,7 +281,8 @@ function buildColumnBuilder(
     chains.push(".notNull()");
   }
 
-  if (field.unique && !field.primaryKey) {
+  // Its unique index says it, with its name
+  if (field.unique && !field.primaryKey && !hasUniqueIndex) {
     chains.push(".unique()");
   }
 
@@ -287,7 +294,8 @@ function buildColumnBuilder(
     } else if (defVal === "true" || defVal === "false") {
       chains.push(`.default(${defVal})`);
     } else if (!isNaN(Number(defVal))) {
-      chains.push(`.default(${defVal})`);
+      // Drizzle reads and writes an exact number as a text
+      chains.push(builder === "decimal" ? `.default("${defVal}")` : `.default(${defVal})`);
     } else if (defVal.toLowerCase() === "uuid()" || defVal.toLowerCase() === "gen_random_uuid()") {
       chains.push(`.default(sql\`gen_random_uuid()\`)`);
     } else {
@@ -301,7 +309,9 @@ function buildColumnBuilder(
   if (fkInfo) {
     const targetVarName = toCamelCase(fkInfo.targetTableName);
     const targetFieldCamel = toCamelCase(fkInfo.targetFieldName);
-    chains.push(`.references(() => ${targetVarName}.${targetFieldCamel})`);
+    const actions = statedActions(field).map(({ event, action }) => `${event}: "${action.toLowerCase()}"`);
+    const options = actions.length > 0 ? `, { ${actions.join(", ")} }` : "";
+    chains.push(`.references(() => ${targetVarName}.${targetFieldCamel}${options})`);
   }
 
   return { builder, args, chains };
@@ -360,21 +370,34 @@ export function exportDiagramToDrizzle(diagram: Diagram): string {
     const varName = toCamelCase(table.name);
     const pkFields = table.fields.filter((f) => f.primaryKey);
     const compositePrimaryKey = pkFields.length > 1;
+    const indexes = columnIndexes(table);
+    const uniqueColumns = new Set(indexes.filter((idx) => idx.unique && idx.columns.length === 1).map((idx) => idx.columns[0]));
 
     body.push(`export const ${varName} = ${tableFunction}("${table.name}", {`);
 
     for (const field of table.fields) {
-      const colInfo = buildColumnBuilder(field, table, dialect, fkMap, compositePrimaryKey);
+      const colInfo = buildColumnBuilder(field, table, dialect, fkMap, compositePrimaryKey, uniqueColumns.has(field.name));
       const camelFieldName = toCamelCase(field.name);
       const chainStr = colInfo.chains.join("");
       if (chainStr.includes("sql`")) usesSql = true;
       body.push(`  ${camelFieldName}: ${colInfo.builder}(${colInfo.args})${chainStr},`);
     }
 
+    const columnList = (names: string[]) => names.map((name) => `table.${toCamelCase(name)}`).join(", ");
+    const extras: string[] = [];
     if (compositePrimaryKey) {
       usedBuilders.add("primaryKey");
+      extras.push(`primaryKey({ columns: [${columnList(pkFields.map((f) => f.name))}] })`);
+    }
+    for (const idx of indexes) {
+      const builder = idx.unique ? "uniqueIndex" : "index";
+      usedBuilders.add(builder);
+      extras.push(`${builder}("${idx.name || `idx_${table.name}_${idx.columns.join("_")}`}").on(${columnList(idx.columns)})`);
+    }
+
+    if (extras.length > 0) {
       body.push("}, (table) => [");
-      body.push(`  primaryKey({ columns: [${pkFields.map((f) => `table.${toCamelCase(f.name)}`).join(", ")}] }),`);
+      body.push(...extras.map((extra) => `  ${extra},`));
       body.push("]);");
     } else {
       body.push("});");

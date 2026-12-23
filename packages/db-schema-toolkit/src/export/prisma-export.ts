@@ -1,5 +1,6 @@
 import type { Diagram, DBTable, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
+import { baseType, columnIndexes, statedActions, typeArguments } from "./column-utils";
 
 /**
  * Naively singularize a word (handles common English plural suffixes).
@@ -70,9 +71,7 @@ function isAutoIncrement(sqlType: string): boolean {
  * Map a SQL type string to a Prisma scalar type.
  */
 function mapSqlTypeToPrisma(sqlType: string): string {
-  const upper = sqlType.toUpperCase().replace(/\(.*\)/, "").trim();
-
-  switch (upper) {
+  switch (baseType(sqlType)) {
     case "INT":
     case "INTEGER":
     case "SMALLINT":
@@ -88,9 +87,11 @@ function mapSqlTypeToPrisma(sqlType: string): string {
     case "REAL":
     case "DOUBLE":
     case "DOUBLE PRECISION":
+      return "Float";
+    // Exact numbers: an amount of money must not become a floating point one
     case "DECIMAL":
     case "NUMERIC":
-      return "Float";
+      return "Decimal";
     case "BOOLEAN":
     case "BOOL":
       return "Boolean";
@@ -124,9 +125,43 @@ function mapSqlTypeToPrisma(sqlType: string): string {
 }
 
 /**
+ * The `@db` attribute that keeps what the Prisma scalar alone would lose: a length, a precision,
+ * a time zone. Nothing where the scalar already gives the type, nor in SQLite, which has none.
+ */
+function nativeType(sqlType: string, provider: string): string | undefined {
+  const args = typeArguments(sqlType);
+  const withArgs = (name: string) => (args.length > 0 ? `@db.${name}(${args.join(", ")})` : undefined);
+  const base = baseType(sqlType);
+  if (provider === "sqlite") return undefined;
+
+  if (base === "DECIMAL" || base === "NUMERIC") return withArgs("Decimal");
+  if (base === "DATE") return "@db.Date";
+  if (provider !== "mysql") {
+    if (base === "UUID") return "@db.Uuid";
+    if (base === "TIMESTAMPTZ" || base === "TIMESTAMP WITH TIME ZONE") return withArgs("Timestamptz") ?? "@db.Timestamptz";
+  }
+  // CockroachDB has other names for these
+  if (provider === "cockroachdb") return undefined;
+  if (base === "SMALLINT" || base === "SMALLSERIAL") return "@db.SmallInt";
+  if (base === "VARCHAR" || base === "CHARACTER VARYING") return withArgs("VarChar");
+  if (base === "CHAR") return withArgs("Char");
+  // Without it, a String is a VARCHAR(191) in MySQL
+  if (base === "TEXT" && provider === "mysql") return "@db.Text";
+  return undefined;
+}
+
+const PRISMA_ACTIONS: Record<string, string> = {
+  CASCADE: "Cascade",
+  "SET NULL": "SetNull",
+  "SET DEFAULT": "SetDefault",
+  RESTRICT: "Restrict",
+  "NO ACTION": "NoAction",
+};
+
+/**
  * Build Prisma attribute annotations for a field.
  */
-function buildFieldAttributes(field: DBField, compositePrimaryKey: boolean): string {
+function buildFieldAttributes(field: DBField, compositePrimaryKey: boolean, unique: boolean, provider: string): string {
   const attrs: string[] = [];
 
   if (field.primaryKey && !compositePrimaryKey) {
@@ -150,7 +185,7 @@ function buildFieldAttributes(field: DBField, compositePrimaryKey: boolean): str
     }
   }
 
-  if (field.unique && !field.primaryKey) {
+  if (unique && !field.primaryKey) {
     attrs.push("@unique");
   }
 
@@ -159,6 +194,9 @@ function buildFieldAttributes(field: DBField, compositePrimaryKey: boolean): str
   if (camelName !== field.name) {
     attrs.push(`@map("${field.name}")`);
   }
+
+  const native = nativeType(field.type, provider);
+  if (native) attrs.push(native);
 
   return attrs.length > 0 ? " " + attrs.join(" ") : "";
 }
@@ -267,12 +305,16 @@ export function exportDiagramToPrisma(diagram: Diagram): string {
     const compositePrimaryKey = pkFields.length > 1;
     const taken = takenByTable.get(table.id)!;
 
+    // One unique column is written next to it, as `@unique`
+    const indexes = columnIndexes(table);
+    const uniqueColumns = new Set(indexes.filter((idx) => idx.unique && idx.columns.length === 1).map((idx) => idx.columns[0]));
+
     // Regular scalar fields
     for (const field of table.fields) {
       const prismaType = mapSqlTypeToPrisma(field.type);
       const camelName = toCamelCase(field.name);
       const nullable = field.nullable && !field.primaryKey ? "?" : "";
-      const attrs = buildFieldAttributes(field, compositePrimaryKey);
+      const attrs = buildFieldAttributes(field, compositePrimaryKey, field.unique || uniqueColumns.has(field.name), provider);
       lines.push(`  ${camelName} ${prismaType}${nullable}${attrs}`);
     }
 
@@ -288,6 +330,12 @@ export function exportDiagramToPrisma(diagram: Diagram): string {
       const relationAttrParts = [`fields: [${fkFieldCamel}]`, `references: [${targetFieldCamel}]`];
       if (needsName) {
         relationAttrParts.unshift(`"${rel.relationshipId}"`);
+      }
+      for (const { event, action } of statedActions(rel.sourceField)) {
+        // Prisma refuses a schema with an action that its field or its database cannot take
+        if (action === "SET NULL" && !rel.sourceField.nullable) continue;
+        if (action === "SET DEFAULT" && provider === "mysql") continue;
+        relationAttrParts.push(`${event}: ${PRISMA_ACTIONS[action]}`);
       }
 
       const nullable = rel.sourceField.nullable ? "?" : "";
@@ -319,6 +367,12 @@ export function exportDiagramToPrisma(diagram: Diagram): string {
 
     if (compositePrimaryKey) {
       lines.push(`  @@id([${pkFields.map((f) => toCamelCase(f.name)).join(", ")}])`);
+    }
+
+    for (const idx of indexes) {
+      if (idx.unique && idx.columns.length === 1) continue;
+      const map = idx.name ? `, map: "${idx.name}"` : "";
+      lines.push(`  ${idx.unique ? "@@unique" : "@@index"}([${idx.columns.map(toCamelCase).join(", ")}]${map})`);
     }
 
     // @@map if the model name differs from the table name

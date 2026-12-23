@@ -148,8 +148,8 @@ function parseModelBody(
       continue;
     }
 
-    // @@index([field1, field2])
-    const indexMatch = line.match(/@@index\s*\(\s*\[([^\]]+)\]\s*\)/);
+    // @@index([field1, field2]), @@index([field1], map: "name")
+    const indexMatch = line.match(/@@index\s*\(\s*\[([^\]]+)\]\s*(?:,[^)]*)?\)/);
     if (indexMatch) {
       indexes.push(indexMatch[1]!.split(",").map((s) => s.trim()));
       continue;

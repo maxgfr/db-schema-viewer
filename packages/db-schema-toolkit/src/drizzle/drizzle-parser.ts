@@ -224,7 +224,7 @@ function extractDrizzleTables(
 /**
  * Extract constraints from the 3rd argument of createTable/pgTable.
  * After the column body `}`, look for `, (t) => [ ... ]` containing
- * primaryKey(), unique().on(), index().on().
+ * primaryKey(), unique().on(), uniqueIndex().on(), index().on().
  */
 function extractTableConstraints(
   content: string,
@@ -271,9 +271,9 @@ function extractTableConstraints(
     }
   }
 
-  // Parse unique("name").on(t.col1, t.col2)
+  // Parse unique("name").on(t.col1, t.col2), and uniqueIndex the same
   const uniqueRegex =
-    /unique\s*\(\s*["'`]([^"'`]*)["'`]\s*\)\s*\.on\s*\(([^)]*)\)/g;
+    /unique(?:Index)?\s*\(\s*["'`]([^"'`]*)["'`]\s*\)\s*\.on\s*\(([^)]*)\)/g;
   let uniqueMatch;
   while ((uniqueMatch = uniqueRegex.exec(constraintBlock)) !== null) {
     const idxName = uniqueMatch[1]!;
@@ -575,6 +575,7 @@ function mapDrizzleType(fn: string): string {
   const map: Record<string, string> = {
     serial: "SERIAL",
     bigserial: "BIGSERIAL",
+    smallserial: "SMALLSERIAL",
     integer: "INTEGER",
     int: "INT",
     smallint: "SMALLINT",
