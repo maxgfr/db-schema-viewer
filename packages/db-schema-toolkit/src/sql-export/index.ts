@@ -47,10 +47,8 @@ const WIDER: Record<string, string> = { tinyint: "SMALLINT", smallint: "INTEGER"
 function mapType(type: string, targetDb: DatabaseType): string {
   if (arrayDimensions(type) > 0) return mapArray(type, targetDb);
   const lower = baseType(type).toLowerCase();
-  const mapped = TYPE_MAP[lower];
-  if (mapped?.[targetDb]) {
-    return mapped[targetDb]!;
-  }
+  const mapped = TYPE_MAP[lower]?.[targetDb === "mariadb" ? "mysql" : targetDb];
+  if (mapped) return mapped;
   if ((enumValues(type) || lower === "set") && !MYSQL_FAMILY.includes(targetDb)) return mapType("TEXT", targetDb);
   if (POSTGRES_FAMILY.includes(targetDb)) {
     if (isUnsigned(type) && WIDER[lower]) return WIDER[lower]!;
@@ -320,6 +318,11 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
       // ClickHouse and BigQuery have no auto-increment columns.
     } else if (generated && isTemporalType(field.type)) {
       defaultClause = "DEFAULT CURRENT_TIMESTAMP";
+    }
+
+    // MySQL refuses the table when such a type has a default that is not an expression
+    if (targetDb === "mysql" && value && !/^(?:\(|null$)/i.test(value) && /^(?:json|(?:tiny|medium|long)?(?:text|blob))\b/i.test(type)) {
+      defaultClause = `DEFAULT (${value})`;
     }
 
     parts.push(type);

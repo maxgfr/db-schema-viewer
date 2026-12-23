@@ -103,6 +103,25 @@ describe("types written by the exports", () => {
     expect(exportDiagramToSQL(diagram, "mysql")).toContain("DEFAULT (UUID())");
   });
 
+  it("gives MariaDB the types of MySQL", () => {
+    const diagram = parseSQLToDiagram("CREATE TABLE t (id SERIAL PRIMARY KEY, made TIMESTAMPTZ DEFAULT now(), data JSONB, raw BYTEA, tz TIMESTAMP(3) WITH TIME ZONE);");
+    expect(diagram.databaseType).toBe("postgresql");
+    const lines = (type: DatabaseType) => exportDiagramToSQL(diagram, type).split("\n").filter((line) => line.startsWith("  "));
+    expect(lines("mariadb")).toEqual(lines("mysql"));
+    expect(lines("mariadb")[2]).toBe("  `data` JSON,");
+  });
+
+  it("gives a text or a JSON its default as MySQL takes it", () => {
+    const diagram = parseSQLToDiagram("CREATE TABLE t (id SERIAL, a TEXT DEFAULT 'it''s', b JSONB NOT NULL DEFAULT '{}'::jsonb, c VARCHAR(9) DEFAULT 'c', d TEXT);");
+    const sql = exportDiagramToSQL(diagram, "mysql");
+    expect(sql).toContain("`a` TEXT DEFAULT ('it''s'),");
+    expect(sql).toContain("`b` JSON NOT NULL DEFAULT ('{}'),");
+    expect(sql).toContain("`c` VARCHAR(9) DEFAULT 'c',");
+    expect(sql).toContain("`d` TEXT\n");
+    // Read again, it is written the same
+    expect(exportDiagramToSQL(parseSQLToDiagram(sql), "mysql")).toContain("`a` TEXT DEFAULT ('it''s'),");
+  });
+
   it("writes them for Prisma", () => {
     const pg = exportDiagramToPrisma(postgres());
     expect(pg).toContain("id Int @id @default(autoincrement())");

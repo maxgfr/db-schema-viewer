@@ -98,9 +98,11 @@ describe("defaults in the exported SQL", () => {
   it.each(["postgresql", "mysql", "sqlite"] as const)("quotes texts, and only them (%s)", (type) => {
     const exported = exportDiagramToSQL(parseSQLWithType(sql, type), type);
     const written = [...exported.matchAll(/^ {2}\W(\w+)\W .* DEFAULT (.*?),?$/gm)].map((m) => [m[1], m[2]!.toLowerCase()]);
+    // MySQL takes the default of a TEXT as an expression only
+    const text = (value: string) => (type === "mysql" ? `(${value})` : value);
     expect(Object.fromEntries(written)).toEqual({
-      status: "'active'", note: "'it''s; new'", word: "'user name'", empty: "''", born: "'2024-01-31'",
-      n: "-3", ratio: "0.5", yes: "true", nothing: "null", code: "'007'", who: "'user'", made: "current_timestamp",
+      status: "'active'", note: text("'it''s; new'"), word: text("'user name'"), empty: text("''"), born: "'2024-01-31'",
+      n: "-3", ratio: "0.5", yes: "true", nothing: "null", code: "'007'", who: text("'user'"), made: "current_timestamp",
       // SQLite has no now()
       seen: type === "sqlite" ? "current_timestamp" : "now()",
     });
