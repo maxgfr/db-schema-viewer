@@ -93,6 +93,17 @@ jobs:
         env:
           NEXT_PUBLIC_BASE_PATH: /db-schema-viewer
 
+      # What deploy.yml publishes once every job here has passed. Before the standalone build, which
+      # is for Docker.
+      - name: Keep the site for its deployment
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload browser failure artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -170,7 +170,7 @@ pnpm build            # Production build — must succeed
 ## CI/CD
 
 - **CI** (`.github/workflows/ci.yml`): On push/PR to main → typecheck → lint → tests → static build with base path → browser journeys → standalone build
-- **Deploy** (`.github/workflows/deploy.yml`): On push to main → `pnpm fetch-models` → build static export → deploy to GitHub Pages
+- **Deploy** (`.github/workflows/deploy.yml`): Once CI has passed on a push to main → deploy to GitHub Pages the site that CI built; started by hand, it builds the site itself
 - **Publish** (`.github/workflows/release.yml`): On push to main (concurrency group `release`) → build package → typecheck → lint → tests → semantic-release (npm publish of `db-schema-toolkit`, GitHub release with the CLI tarball)
 - **Docker** (`.github/workflows/docker.yml`): On `v*` tags and after "Publish" completes on main → multi-arch image pushed to GHCR; the semver tag is read with `git describe --tags --exact-match`
 
