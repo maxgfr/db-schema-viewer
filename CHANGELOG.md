@@ -1,3 +1,27 @@
+# [3.2.0](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.7...v3.2.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* apply dropped tables and created indexes, and report what is not applied ([3488490](https://github.com/maxgfr/db-schema-viewer/commit/3488490ae85a7cd29937c352cd657b0205470a96))
+* bin a date without a time zone by the day it is written with ([feb10a3](https://github.com/maxgfr/db-schema-viewer/commit/feb10a399c4b4d584048c743da068da714eb0573))
+* do not mark each column of a composite unique constraint as unique ([f8a20dd](https://github.com/maxgfr/db-schema-viewer/commit/f8a20dd81b29dc87f3f88095311a3a8345a99f1b))
+* export the actions and names of foreign keys as the schema has them ([baf60c2](https://github.com/maxgfr/db-schema-viewer/commit/baf60c2726d6c192c4b5bf8b98c4f2805458f6be))
+* keep the work of both tabs when a project is open twice ([05d9c66](https://github.com/maxgfr/db-schema-viewer/commit/05d9c667dab5db0a755fc1188a327f7efe913d2a))
+* leave the missing numbers out of the charts instead of counting them as zero ([7121f8c](https://github.com/maxgfr/db-schema-viewer/commit/7121f8c2de4a22a66c2df0bf288bc626bfd84afe))
+* leave the rows of a dump out of a project file ([9995320](https://github.com/maxgfr/db-schema-viewer/commit/99953203496b54473a51f5b58beb7f8ca9bb38af))
+* never send an API key to another provider than its own ([06a75a3](https://github.com/maxgfr/db-schema-viewer/commit/06a75a338585b5b306e8d2274fe511d27cfe5d73))
+* quote the text defaults in the exported SQL ([7ec0fbf](https://github.com/maxgfr/db-schema-viewer/commit/7ec0fbf2b71031bc3615aab412b20378084ca8eb))
+* refuse a SQL dump that was cut instead of replacing the loaded data ([f0e04d3](https://github.com/maxgfr/db-schema-viewer/commit/f0e04d33995d2d9bf7f3b55e7687a6f20ab11dd8))
+* say that a comparison is incomplete when statements were not read ([0e8511e](https://github.com/maxgfr/db-schema-viewer/commit/0e8511ece63298dea10e9808e1afd010226dfbaf))
+* see a changed uniqueness, column order or foreign key action when comparing schemas ([dbb651e](https://github.com/maxgfr/db-schema-viewer/commit/dbb651e6490fe56cfafa2e5a55334c7610e9d007))
+
+
+### Features
+
+* describe the site to search engines ([655964c](https://github.com/maxgfr/db-schema-viewer/commit/655964c6838d6aa54894d4faeb7a945d520e66bb))
+* serve the site from its own domain ([58dbfdb](https://github.com/maxgfr/db-schema-viewer/commit/58dbfdb6e58b2e9afe8808319aba2e1b72cafc2c))
+
 ## [3.1.7](https://github.com/maxgfr/db-schema-viewer/compare/v3.1.6...v3.1.7) (2026-12-23)
 
 
