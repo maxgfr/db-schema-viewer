@@ -1,3 +1,10 @@
+## [3.2.2](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.1...v3.2.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* keep arrays, time zones, unsigned numbers, enum values and auto-increment read from SQL ([ead60bd](https://github.com/maxgfr/db-schema-viewer/commit/ead60bd62f23812dcfcef8ffe5845ae32e0311b7))
+
 ## [3.2.1](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.0...v3.2.1) (2026-12-23)
 
 
