@@ -175,7 +175,10 @@ function parseModelBody(
 
     const fieldName = fieldMatch[1]!;
     const fieldType = fieldMatch[2]!;
-    const isOptional = !!fieldMatch[4];
+    // A list of enums stays its enum: its values are not known here
+    const isList = !!fieldMatch[3] && !enumNames.has(fieldType);
+    // Prisma makes the column of a list without NOT NULL
+    const isOptional = !!fieldMatch[4] || isList;
     const attrs = fieldMatch[5] || "";
 
     // Relation fields (type is another model) are not columns. Those with
@@ -197,11 +200,11 @@ function parseModelBody(
 
     fields.push({
       name: fieldName,
-      type: mapPrismaType(fieldType, enumNames),
+      type: (nativeType(attrs) ?? mapPrismaType(fieldType, enumNames)) + (isList ? "[]" : ""),
       isOptional,
       isPrimaryKey: isPK,
       isUnique,
-      default: defaultValue,
+      default: isList ? defaultValue && arrayLiteral(defaultValue) : defaultValue,
       map: fieldMapMatch?.[1],
     });
   }
@@ -395,6 +398,23 @@ function parseRelationArgs(
   }
 
   return fields && references ? { fields, references, ...optionActions(args) } : undefined;
+}
+
+/** What `@db.VarChar(255)` says of the column. */
+function nativeType(attrs: string): string | undefined {
+  const [, name, args] = /@db\.(\w+)(?:\s*\(([\d\s,]*)\))?/.exec(attrs) ?? [];
+  // MongoDB, which has no columns
+  if (!name || name === "ObjectId") return undefined;
+  const size = args?.trim() ? `(${args.replace(/\s/g, "")})` : "";
+  if (name.startsWith("Unsigned")) return `${name.slice("Unsigned".length).toUpperCase()}${size} UNSIGNED`;
+  return (NATIVE_NAMES[name] ?? name.toUpperCase()) + size;
+}
+
+const NATIVE_NAMES: Record<string, string> = { DoublePrecision: "DOUBLE PRECISION", VarBit: "BIT VARYING" };
+
+/** `["a", "b"]` as PostgreSQL writes it between quotes: `{"a", "b"}`. */
+function arrayLiteral(list: string): string {
+  return list.replace(/^\[([\s\S]*)\]$/, (_, values: string) => `{${values.replace(/'/g, "''")}}`);
 }
 
 function mapPrismaType(type: string, enumNames: Set<string>): string {

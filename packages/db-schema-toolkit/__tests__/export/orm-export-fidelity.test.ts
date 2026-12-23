@@ -52,6 +52,24 @@ describe("what a SQL schema states, in Prisma", () => {
     expect(prisma).toContain("@relation(fields: [couponId], references: [id], onDelete: SetNull)");
   });
 
+  it("keeps the native types and the arrays, read back", () => {
+    const sql = "CREATE TABLE a (id BIGSERIAL PRIMARY KEY, name VARCHAR(255) NOT NULL, total NUMERIC(10,2), at TIMESTAMPTZ(3), n SMALLINT, tags TEXT[] DEFAULT '{}', marks INTEGER[]);";
+    const fields = parsePrismaSchema(exportDiagramToPrisma(parse(sql))).tables[0]!.fields;
+    expect(fields.map((f) => f.type)).toEqual(["BIGINT", "VARCHAR(255)", "DECIMAL(10,2)", "TIMESTAMPTZ(3)", "SMALLINT", "VARCHAR[]", "INTEGER[]"]);
+    expect(fields.map((f) => f.nullable)).toEqual([false, false, true, true, true, true, true]);
+    expect(fields.find((f) => f.name === "tags")!.default).toBe("{}");
+  });
+
+  it("reads the native types of MySQL, and the default of a list", () => {
+    const read = (field: string) => {
+      const { type, default: value } = parsePrismaSchema(`model A {\n  id Int @id\n  ${field}\n}`).tables[0]!.fields[1]!;
+      return [type, value];
+    };
+    expect(read("a Int @db.UnsignedInt")).toEqual(["INT UNSIGNED", undefined]);
+    expect(read("a Float @db.DoublePrecision")).toEqual(["DOUBLE PRECISION", undefined]);
+    expect(read('a String[] @default(["x", "it\'s"])')).toEqual(["VARCHAR[]", `{"x", "it''s"}`]);
+  });
+
   it("leaves out SET NULL on a required column, which Prisma refuses", () => {
     const sql = "CREATE TABLE a (id INTEGER PRIMARY KEY); CREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER NOT NULL REFERENCES a(id) ON DELETE SET NULL);";
     expect(exportDiagramToPrisma(parse(sql))).toContain("@relation(fields: [aId], references: [id])");
