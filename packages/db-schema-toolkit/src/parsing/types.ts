@@ -49,4 +49,6 @@ export interface ParsedRelationship {
 export interface ParseResult {
   tables: ParsedTable[];
   relationships: ParsedRelationship[];
+  /** Statements that describe the schema and could not be read, or only in part. */
+  unread?: string[];
 }

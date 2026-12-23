@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import type { Project } from "@/lib/project/project";
 import { parseSchemaInput } from "@/lib/parsing/parse-input";
+import { warnUnread } from "@/lib/parsing/warn-unread";
 import { RecentProjects } from "./RecentProjects";
 import { SAMPLE_SCHEMAS } from "db-schema-toolkit";
 import { SCHEMA_TEMPLATES } from "db-schema-toolkit";
@@ -111,10 +112,12 @@ export function Landing({ onProjectOpened, theme, themeMode, onToggleTheme }: La
   useEffect(() => () => sampleController.current?.abort(), []);
 
   const handleSQLParsed = useCallback(async (sql: string, fileName?: string, signal?: AbortSignal) => {
-    const project = await parseSchemaInput(sql, fileName, signal);
+    let unread: string[] = [];
+    const project = await parseSchemaInput(sql, fileName, signal, (statements) => { unread = statements; });
     signal?.throwIfAborted();
     if ((await onProjectOpened(project)) === false) return;
-    toast.success(t("common.loadedTables", { tables: project.diagram.tables.length, rels: project.diagram.relationships.length }));
+    if (unread.length) warnUnread(unread, t);
+    else toast.success(t("common.loadedTables", { tables: project.diagram.tables.length, rels: project.diagram.relationships.length }));
   }, [onProjectOpened, t]);
 
   const handleSample = useCallback(async (sql: string, name: string) => {

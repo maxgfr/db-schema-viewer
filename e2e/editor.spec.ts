@@ -176,6 +176,16 @@ test("data worker keeps working once the service worker controls the page", asyn
   await expect(page.getByText("30 rows", { exact: true })).toBeVisible();
 });
 
+test("an import that lacks a table says which statement was not read", async ({ page }) => {
+  await page.goto("./");
+  await upload(page, 'CREATE TABLE "Order Details" ("Order ID" INT);\nCREATE TABLE broken CLONE elsewhere ???;');
+  await expect(page.locator(".react-flow__node-table")).toHaveCount(1);
+  await expect(page.locator(".react-flow__node-table")).toContainText("Order Details");
+  await expect(page.getByText("The diagram is incomplete. Statements that could not be read: 1")).toBeVisible();
+  await expect(page.getByText("CREATE TABLE broken CLONE elsewhere ???")).toBeVisible();
+  await expect(page.getByText(/^Loaded/)).toHaveCount(0);
+});
+
 const tablePositions = (page: Page) => page.locator(".react-flow__node-table").evaluateAll((nodes) =>
   Object.fromEntries(nodes.map((node) => [node.getAttribute("data-id"), (node as HTMLElement).style.transform])));
 

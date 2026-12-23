@@ -8,6 +8,7 @@ import { useTranslation } from "@/lib/i18n/context";
 import type { Diagram } from "db-schema-toolkit";
 import { diffSchemas, type SchemaDiff, type TableDiff, type FieldDiff } from "db-schema-toolkit/analysis";
 import { parseSchemaInput } from "@/lib/parsing/parse-input";
+import { warnUnread } from "@/lib/parsing/warn-unread";
 import { isConfigured } from "llm-connect";
 import { loadAISettings } from "@/lib/storage/ai-settings";
 import { querySchema, schemaToPromptContext } from "db-schema-toolkit/ai";
@@ -194,13 +195,16 @@ export function SchemaDiffPanel({ currentDiagram, onClose }: SchemaDiffPanelProp
     try {
       const content = await file.text();
       controller.signal.throwIfAborted();
-      const project = await parseSchemaInput(content, file.name, controller.signal);
+      let unread: string[] = [];
+      const project = await parseSchemaInput(content, file.name, controller.signal, (statements) => { unread = statements; });
       controller.signal.throwIfAborted();
       newDiagramRef.current = project.diagram;
       const result = diffSchemas(currentDiagram, project.diagram);
       setDiff(result);
       setAiAnalysis("");
-      toast.success(diffSummaryText(result, t));
+      // The missing statements would show up as removed tables
+      if (unread.length) warnUnread(unread, t);
+      else toast.success(diffSummaryText(result, t));
     } catch (error) {
       if (!controller.signal.aborted) toast.error(t("diff.failedToParse"), { description: error instanceof Error ? error.message : undefined });
     } finally { if (compareController.current === controller) setIsComparing(false); }

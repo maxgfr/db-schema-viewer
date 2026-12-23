@@ -117,6 +117,8 @@ export const zh: Record<string, string> = {
   "editor.layoutShuffled": "布局已重新排列",
   "editor.noteDeleted": "便签已删除",
   "common.loadedTables": "已加载 {tables} 个表，{rels} 个关系",
+  "import.unread": "图表不完整。无法读取的语句：{count}",
+  "import.unreadMore": "另有 {count} 条",
 
   "tableNode.view": "视图",
   "tableNode.showLess": "收起",

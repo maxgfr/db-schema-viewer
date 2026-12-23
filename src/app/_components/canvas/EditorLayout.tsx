@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { DEFAULT_FILTERS, type Project } from "@/lib/project/project";
 import { filterDiagram } from "@/lib/graph/navigation";
 import { parseSchemaInput } from "@/lib/parsing/parse-input";
+import { warnUnread } from "@/lib/parsing/warn-unread";
 import type { SaveStatus } from "@/hooks/use-project-session";
 import { toast } from "sonner";
 import {
@@ -237,10 +238,12 @@ export function EditorLayout({ project, onProjectChange, onProjectOpened, saveSt
   useKeyboardShortcuts(shortcutHandlers);
 
   const handleNewSQL = useCallback(async (sql: string, fileName?: string, signal?: AbortSignal) => {
-    const next = await parseSchemaInput(sql, fileName, signal);
+    let unread: string[] = [];
+    const next = await parseSchemaInput(sql, fileName, signal, (statements) => { unread = statements; });
     signal?.throwIfAborted();
     onProjectOpened(next);
-  }, [onProjectOpened]);
+    if (unread.length) warnUnread(unread, t);
+  }, [onProjectOpened, t]);
 
   return (
     <div className="flex h-dvh flex-col">

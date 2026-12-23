@@ -1,5 +1,5 @@
 import type { Diagram } from "../domain";
-import { parseSQLToDiagram } from "../sql";
+import { parseSQLToDiagram, type OnUnread } from "../sql";
 import { parseDrizzleSchema } from "../drizzle/drizzle-parser";
 import { parsePrismaSchema } from "../prisma/prisma-parser";
 import { parseDBMLSchema } from "../dbml/dbml-parser";
@@ -12,8 +12,9 @@ import { autoLayout } from "../layout/auto-layout";
 /**
  * Detect format from fileName extension (or content heuristics for auto-detect),
  * route to the appropriate parser, apply auto-layout, and return a Diagram.
+ * `onUnread` receives the SQL statements that the diagram lacks.
  */
-export function parseSchemaFile(content: string, fileName?: string): Diagram {
+export function parseSchemaFile(content: string, fileName?: string, onUnread?: OnUnread): Diagram {
   const format = detectFormat(content, fileName);
   const name = stripExtension(fileName);
 
@@ -42,7 +43,7 @@ export function parseSchemaFile(content: string, fileName?: string): Diagram {
       diagram = parseDrizzleSchema(content, name);
       break;
     default:
-      diagram = parseSQLToDiagram(content, name);
+      diagram = parseSQLToDiagram(content, name, onUnread);
   }
 
   const layoutedTables = autoLayout(diagram.tables, diagram.relationships);

@@ -117,6 +117,8 @@ export const ru: Record<string, string> = {
   "editor.layoutShuffled": "Макет перемешан",
   "editor.noteDeleted": "Заметка удалена",
   "common.loadedTables": "Загружено таблиц: {tables}, связей: {rels}",
+  "import.unread": "Диаграмма неполная. Инструкций, которые не удалось прочитать: {count}",
+  "import.unreadMore": "и ещё {count}",
 
   "tableNode.view": "ПРЕДСТАВЛЕНИЕ",
   "tableNode.showLess": "Показать меньше",

@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { parseSQLToDiagram, parseSQLWithType } from "../../src/sql/sql-import";
+import { SAMPLE_SCHEMAS } from "../../src/sql/sample-schemas";
+import { SCHEMA_TEMPLATES } from "../../src/sql/schema-templates";
+import type { DatabaseType } from "../../src/domain";
 
 describe("parseSQLToDiagram", () => {
   it("parses a simple PostgreSQL schema", () => {
@@ -126,5 +129,112 @@ describe("parseSQLToDiagram", () => {
     ];
     const uniqueIds = new Set(allIds);
     expect(uniqueIds.size).toBe(allIds.length);
+  });
+
+  it.each(["generic", "mysql", "postgresql"] as const)("keeps tables and columns with quoted names (%s)", (type) => {
+    const sql = `
+      CREATE TABLE "Orders" ("Order ID" INT PRIMARY KEY);
+      CREATE TABLE "Order Details" (
+        "Order ID" INT NOT NULL REFERENCES "Orders"("Order ID"),
+        "Unit Price" DECIMAL(10,2),
+        "été" TEXT
+      );
+    `;
+    const diagram = parseSQLWithType(sql, type);
+    expect(diagram.tables.map((table) => [table.name, table.fields.map((field) => field.name)])).toEqual([
+      ["Orders", ["Order ID"]],
+      ["Order Details", ["Order ID", "Unit Price", "été"]],
+    ]);
+    expect(diagram.relationships).toHaveLength(1);
+  });
+
+  it("keeps a table with bracketed names", () => {
+    const diagram = parseSQLToDiagram("CREATE TABLE [dbo].[Order Details] ([Order ID] INT NOT NULL, [Unit Price] DECIMAL(10,2));");
+    expect(diagram.tables.map((table) => [table.schema, table.name, table.fields.length])).toEqual([["dbo", "Order Details", 2]]);
+  });
+});
+
+describe("statements that cannot be read", () => {
+  const read = (sql: string, type?: DatabaseType) => {
+    const unread: string[] = [];
+    const diagram = type
+      ? parseSQLWithType(sql, type, undefined, (statement) => unread.push(statement))
+      : parseSQLToDiagram(sql, undefined, (statement) => unread.push(statement));
+    return { diagram, unread, names: diagram.tables.map((table) => table.name) };
+  };
+
+  it.each(["postgresql", "mysql", "sqlite", "generic", "bigquery", "snowflake"] as const)("are reported, the others are kept (%s)", (type) => {
+    const { names, unread } = read(`
+      CREATE TABLE first (id INT);
+      CREATE TABLE copied CLONE elsewhere ???;
+      CRATE TABLE typo (id INT);
+      CREATE TABLE last (id INT);
+    `, type);
+    expect(names).toEqual(["first", "last"]);
+    expect(unread).toEqual(["CREATE TABLE copied CLONE elsewhere ???", "CRATE TABLE typo (id INT)"]);
+  });
+
+  it("are not reported when they say nothing about the schema", () => {
+    const { names, unread } = read(`
+      SET statement_timeout = 0;
+      SELECT pg_catalog.set_config('search_path', '', false);
+      CREATE EXTENSION IF NOT EXISTS citext;
+      CREATE FUNCTION touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.at = now(); RETURN NEW; END; $$;
+      CREATE TABLE public.users (id integer NOT NULL, email text);
+      ALTER TABLE public.users OWNER TO postgres;
+      ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_id_seq'::regclass);
+      ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+      CREATE INDEX users_email ON public.users USING btree (email);
+      CREATE TRIGGER touch BEFORE UPDATE ON public.users FOR EACH ROW EXECUTE FUNCTION touch();
+      INSERT INTO public.users VALUES (1, 'a@example.com');
+      GRANT ALL ON TABLE public.users TO app;
+    `, "postgresql");
+    expect(names).toEqual(["users"]);
+    expect(unread).toEqual([]);
+  });
+
+  it("does not lose what follows the rows of a pg_dump", () => {
+    const { names, unread, diagram } = read(`CREATE TABLE public.users (id integer NOT NULL, name text);
+CREATE TABLE public.posts (id integer NOT NULL, user_id integer);
+COPY public.users (id, name) FROM stdin;
+1\tO'Brien
+2\tCREATE TABLE fake (id INT);
+\\.
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_name_key UNIQUE (name);
+ALTER TABLE ONLY public.posts
+    ADD CONSTRAINT posts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+`, "postgresql");
+    expect(names).toEqual(["users", "posts"]);
+    expect(unread).toEqual([]);
+    expect(diagram.tables[0]!.fields.map((field) => [field.name, field.primaryKey, field.unique])).toEqual([["id", true, false], ["name", false, true]]);
+    expect(diagram.relationships).toHaveLength(1);
+  });
+
+  it.each(["postgresql", "mysql"] as const)("applies an added column and reports a removed one (%s)", (type) => {
+    const { diagram, unread } = read(`
+      CREATE TABLE users (id INT, old INT);
+      ALTER TABLE users ADD COLUMN email VARCHAR(255) NOT NULL;
+      ALTER TABLE users DROP COLUMN old;
+    `, type);
+    expect(diagram.tables[0]!.fields.map((field) => field.name)).toEqual(["id", "old", "email"]);
+    expect(unread).toEqual(["ALTER TABLE users DROP COLUMN old"]);
+  });
+
+  it("keeps both tables when a semicolon is missing", () => {
+    const { names, unread } = read("CREATE TABLE a (id INT, x INT)\nCREATE TABLE b (id INT);", "postgresql");
+    expect(names).toEqual(["a", "b"]);
+    expect(unread).toEqual([]);
+  });
+
+  it("reports a table hidden behind a skipped statement", () => {
+    expect(read("SET NAMES utf8\nCREATE TABLE a (id INT);", "mysql").unread).toHaveLength(1);
+  });
+
+  it.each([...SAMPLE_SCHEMAS, ...SCHEMA_TEMPLATES].map((sample) => [sample.name, sample.sql]))("finds none in the sample %s", (_name, sql) => {
+    expect(read(sql).unread).toEqual([]);
   });
 });

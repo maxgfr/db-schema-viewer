@@ -5,6 +5,7 @@ const { Parser } = sqlParser;
 const exprParser = new Parser();
 import type { DatabaseType } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedIndex, ParsedRelationship } from "../../parsing/types";
+import { parseWithRegex } from "./regex-dialect";
 
 
 /** Statements node-sql-parser can't handle and that carry no table structure. */
@@ -14,13 +15,41 @@ const SKIPPED_STATEMENT =
 /** Supabase dumps also carry function calls and privileges. */
 const SKIPPED_SUPABASE_STATEMENT = /^(?:SELECT|GRANT|REVOKE)\b/i;
 
+const CREATE_TABLE = /^CREATE\s+(?:\w+\s+){0,3}TABLE\b/i;
+
+/** Statements about rows, sessions, privileges or code: a diagram shows none of it. */
+const NO_STRUCTURE = new RegExp([
+  String.raw`^(?:SET|USE|PRAGMA|SELECT|WITH|VALUES|INSERT|REPLACE|UPDATE|DELETE|MERGE|TRUNCATE|DROP|COPY|CALL|DO|EXEC|EXECUTE)\b`,
+  String.raw`^(?:BEGIN|START|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|END|IF|DECLARE|RETURN|DELIMITER|PRINT|GO|LOCK|UNLOCK|GRANT|REVOKE)\b`,
+  String.raw`^(?:COMMENT|ANALYZE|VACUUM|OPTIMIZE|REINDEX|CLUSTER|REFRESH|EXPLAIN|SHOW|RESET|DISCARD|LISTEN|NOTIFY|SECURITY|ATTACH|DETACH)\b`,
+  String.raw`^CREATE\s+(?!(?:\w+\s+){0,4}(?:TABLE|VIEW)\b)`,
+  String.raw`^ALTER\s+(?!TABLE\b)`,
+].join("|"), "i");
+
+/** Changes that a diagram shows, unlike OWNER TO, ENABLE ROW LEVEL SECURITY, SET DEFAULT, ADD CHECK... */
+const ALTERS_STRUCTURE =
+  /\b(?:ADD\s+(?:COLUMN|PRIMARY|UNIQUE|FOREIGN|CONSTRAINT\s+\S+\s+(?!CHECK\b))|DROP\s+COLUMN|RENAME|CHANGE|MODIFY|TYPE)\b/i;
+
+/** A table after the first line: the `;` before it is missing, or it is hidden in something else. */
+const TABLE_INSIDE = /\n\s*(?:CREATE|ALTER)\s+(?:\w+\s+){0,3}TABLE\b/i;
+
+/** Whether the diagram lacks something when this statement is left out. */
+export function describesStructure(stmt: string): boolean {
+  if (!/^CREATE\b/i.test(stmt) && TABLE_INSIDE.test(stmt)) return true;
+  if (/^ALTER\s+TABLE\b/i.test(stmt)) return ALTERS_STRUCTURE.test(stmt);
+  return !NO_STRUCTURE.test(stmt);
+}
+
+/** Rows and `\` commands that pg_dump writes between the statements: a quote in them would hide what follows. */
+const PSQL_LINES = /^COPY\s[^;]*\bFROM\s+stdin\b[^;]*;[\s\S]*?^\\\.$|^\\.*$/gim;
+
 const DOLLAR_QUOTE = /^(?:\$\$|\$[A-Za-z_]\w*\$)/;
 
 /**
  * Split SQL on `;` while ignoring semicolons inside quoted strings,
  * quoted identifiers and PostgreSQL dollar-quoted bodies.
  */
-function splitSQLStatements(sql: string): string[] {
+export function splitSQLStatements(sql: string): string[] {
   const statements: string[] = [];
   let start = 0;
   let i = 0;
@@ -83,13 +112,15 @@ function preprocessStatement(stmt: string, dbType: DatabaseType): string | null 
   return processed.length > 0 ? processed : null;
 }
 
-function preprocessSQL(sql: string, dbType: DatabaseType): string[] {
+function preprocessSQL(sql: string, dbType: DatabaseType): { statements: string[]; unread: string[] } {
   const statements: string[] = [];
-  for (const stmt of splitSQLStatements(stripSQLComments(sql))) {
+  const unread: string[] = [];
+  for (const stmt of splitSQLStatements(stripSQLComments(sql.replace(PSQL_LINES, "")))) {
     const processed = preprocessStatement(stmt, dbType);
     if (processed !== null) statements.push(processed);
+    else if (describesStructure(stmt)) unread.push(stmt);
   }
-  return statements;
+  return { statements, unread };
 }
 
 function extractTableName(tableObj: any): string {
@@ -192,12 +223,21 @@ function extractInlineFK(colDef: any): { table: string; column: string } | undef
   return undefined;
 }
 
+function inlineRelationships(table: ParsedTable): ParsedRelationship[] {
+  return table.columns.flatMap((col) => col.references ? [{
+    sourceTable: table.name,
+    sourceColumn: col.name,
+    targetTable: col.references.table,
+    targetColumn: col.references.column,
+  }] : []);
+}
+
 export function parseWithNodeSqlParser(
   sql: string,
   dialect: string,
   dbType: DatabaseType
 ): ParseResult {
-  const statements = preprocessSQL(sql, dbType);
+  const { statements, unread } = preprocessSQL(sql, dbType);
   const parser = new Parser();
 
   const tables: ParsedTable[] = [];
@@ -220,16 +260,7 @@ export function parseWithNodeSqlParser(
           if (table) {
             tables.push(table);
             // Extract inline FK relationships
-            for (const col of table.columns) {
-              if (col.references) {
-                relationships.push({
-                  sourceTable: table.name,
-                  sourceColumn: col.name,
-                  targetTable: col.references.table,
-                  targetColumn: col.references.column,
-                });
-              }
-            }
+            relationships.push(...inlineRelationships(table));
           }
         }
 
@@ -245,20 +276,37 @@ export function parseWithNodeSqlParser(
         }
 
         if (node.type === "alter") {
-          const alterRels = parseAlterTable(node);
-          relationships.push(...alterRels);
+          if (!applyAlterTable(node, dialect, tables, relationships) && describesStructure(stmt)) unread.push(stmt);
         }
       }
     } catch {
       // Statement couldn't be parsed - try regex fallback for this statement
       const fallbackTable = tryRegexFallback(stmt);
-      if (fallbackTable) {
+      // It only knows plain names: "Order Details", [Unit Price] or "détails" would be lost
+      const quoted = CREATE_TABLE.test(stmt) ? parseWithRegex(stmt, dbType) : undefined;
+      if (quoted?.tables[0] && (quoted.tables.length > 1 || quoted.tables[0].columns.length > (fallbackTable?.columns.length ?? -1))) {
+        tables.push(...quoted.tables);
+        relationships.push(...quoted.relationships, ...quoted.tables.flatMap(inlineRelationships));
+      } else if (fallbackTable) {
         tables.push(fallbackTable);
+      } else if (describesStructure(stmt)) {
+        unread.push(stmt);
       }
     }
   }
 
-  return { tables, relationships };
+  return { tables, relationships, unread };
+}
+
+function parseColumn(def: any, dialect: string): ParsedColumn {
+  return {
+    name: extractColumnName(def),
+    type: extractType(def),
+    primaryKey: isPrimaryKey(def),
+    unique: isUnique(def),
+    nullable: isNullable(def),
+    default: getDefault(def, dialect),
+  };
 }
 
 function parseCreateTable(node: any, dialect: string): ParsedTable | null {
@@ -274,14 +322,7 @@ function parseCreateTable(node: any, dialect: string): ParsedTable | null {
 
   for (const def of definitions) {
     if (def.resource === "column") {
-      const col: ParsedColumn = {
-        name: extractColumnName(def),
-        type: extractType(def),
-        primaryKey: isPrimaryKey(def),
-        unique: isUnique(def),
-        nullable: isNullable(def),
-        default: getDefault(def, dialect),
-      };
+      const col = parseColumn(def, dialect);
 
       const inlineRef = extractInlineFK(def);
       if (inlineRef) {
@@ -353,47 +394,61 @@ function parseCreateTable(node: any, dialect: string): ParsedTable | null {
   };
 }
 
-function parseAlterTable(node: any): ParsedRelationship[] {
-  const relationships: ParsedRelationship[] = [];
+/** Applies an ALTER TABLE to the tables read so far; false when a part of it was not applied. */
+function applyAlterTable(
+  node: any,
+  dialect: string,
+  tables: ParsedTable[],
+  relationships: ParsedRelationship[],
+): boolean {
   const tableName = extractTableName(node.table?.[0]);
-  if (!tableName) return relationships;
+  const schema = extractSchema(node.table?.[0]);
+  const table = tables.find((t) => t.name === tableName && (!schema || !t.schema || t.schema === schema));
+  let complete = true;
 
-  const exprs = node.expr ?? [];
-  for (const expr of exprs) {
-    if (expr.action === "add" && expr.resource === "constraint") {
+  for (const expr of node.expr ?? []) {
+    if (expr.resource === "column" && (expr.action === "add" || expr.action === "modify") && table && expr.definition) {
+      const col = parseColumn(expr, dialect);
+      const inlineRef = extractInlineFK(expr);
+      if (inlineRef) {
+        col.references = inlineRef;
+        relationships.push(...inlineRelationships({ ...table, columns: [col] }));
+      }
+      const existing = table.columns.find((c) => c.name === col.name);
+      if (existing) Object.assign(existing, { type: col.type, nullable: col.nullable, default: col.default });
+      else table.columns.push(col);
+    } else if (expr.resource === "constraint" && expr.action === "add") {
       // create_definitions can be an object (single) or an array
-      const defs = expr.create_definitions
-        ? Array.isArray(expr.create_definitions)
-          ? expr.create_definitions
-          : [expr.create_definitions]
-        : [];
-
-      for (const def of defs) {
-        if (def.constraint_type === "FOREIGN KEY") {
-          const fkCols = def.definition?.map((d: any) => extractRefColumnName(d) ?? d) ?? [];
-          const refTable = extractReferencedTable(
-            def.reference_definition?.table?.[0]
-          );
-          const refCols = def.reference_definition?.definition?.map(
+      for (const def of [expr.create_definitions ?? []].flat()) {
+        const kind = String(def.constraint_type).toLowerCase();
+        const names: string[] = def.definition?.map((d: any) => extractRefColumnName(d) ?? d) ?? [];
+        if (kind === "foreign key") {
+          const refTable = extractReferencedTable(def.reference_definition?.table?.[0]);
+          const refCols: string[] = def.reference_definition?.definition?.map(
             (d: any) => extractRefColumnName(d) ?? d
           ) ?? [];
-
-          for (let i = 0; i < fkCols.length; i++) {
+          names.forEach((sourceColumn, i) => {
             if (refTable && refCols[i]) {
-              relationships.push({
-                sourceTable: tableName,
-                sourceColumn: fkCols[i],
-                targetTable: refTable,
-                targetColumn: refCols[i],
-              });
-            }
+              relationships.push({ sourceTable: tableName, sourceColumn, targetTable: refTable, targetColumn: refCols[i] });
+            } else complete = false;
+          });
+        } else if (kind.startsWith("primary key") || kind.startsWith("unique")) {
+          const columns = table?.columns.filter((c) => names.includes(c.name)) ?? [];
+          if (!names.length || columns.length < names.length) complete = false;
+          if (kind.startsWith("primary key")) {
+            for (const col of columns) { col.primaryKey = true; col.nullable = false; }
+          } else if (table && columns.length) {
+            table.indexes.push({ name: def.constraint ?? `uq_${tableName}_${names.join("_")}`, columns: names, unique: true });
+            if (columns.length === 1) columns[0]!.unique = true;
           }
         }
       }
+    } else if (expr.resource !== "index") {
+      complete = false;
     }
   }
 
-  return relationships;
+  return complete;
 }
 
 function tryRegexFallback(stmt: string): ParsedTable | null {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { I18nProvider } from "@/lib/i18n/context";
 import { createProject } from "@/lib/project/project";
+import { parseSchemaInput } from "@/lib/parsing/parse-input";
 import { Landing } from "@/app/_components/landing/Landing";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
@@ -28,6 +29,20 @@ describe("Landing", () => {
     expect(screen.getByRole("dialog", { name: "Import Schema" })).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says which statements are missing instead of reporting success", async () => {
+    vi.mocked(parseSchemaInput).mockImplementationOnce(async (_content, _fileName, _signal, onUnread) => {
+      onUnread?.(Array.from({ length: 7 }, (_, i) => `CREATE  TABLE\n t${i} ???`));
+      return createProject({ id: "p", name: "P", databaseType: "postgresql", tables: [], relationships: [], createdAt: "2026-01-01" });
+    });
+    renderLanding(vi.fn());
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: /E-commerce|Blog|SaaS/i })[0]!); });
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledOnce());
+    const [title, options] = vi.mocked(toast.warning).mock.calls[0]!;
+    expect(title).toBe("The diagram is incomplete. Statements that could not be read: 7");
+    expect(options?.description).toBe("CREATE TABLE t0 ???\nCREATE TABLE t1 ???\nCREATE TABLE t2 ???\nCREATE TABLE t3 ???\nCREATE TABLE t4 ???\nand 2 more");
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("does not report success when opening the project is refused", async () => {

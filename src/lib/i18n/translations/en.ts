@@ -117,6 +117,8 @@ export const en: Record<string, string> = {
   "editor.layoutShuffled": "Layout shuffled",
   "editor.noteDeleted": "Note deleted",
   "common.loadedTables": "Loaded {tables} tables, {rels} relationships",
+  "import.unread": "The diagram is incomplete. Statements that could not be read: {count}",
+  "import.unreadMore": "and {count} more",
 
   "tableNode.view": "VIEW",
   "tableNode.showLess": "Show less",

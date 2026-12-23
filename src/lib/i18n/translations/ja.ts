@@ -117,6 +117,8 @@ export const ja: Record<string, string> = {
   "editor.layoutShuffled": "レイアウトをシャッフルしました",
   "editor.noteDeleted": "メモを削除しました",
   "common.loadedTables": "{tables}テーブル、{rels}リレーションを読み込みました",
+  "import.unread": "図は不完全です。読み取れなかったステートメント: {count}",
+  "import.unreadMore": "ほか {count} 件",
 
   "tableNode.view": "ビュー",
   "tableNode.showLess": "折りたたむ",

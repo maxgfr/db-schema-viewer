@@ -94,7 +94,13 @@ function readSchemaFile(filePath: string, stdinFileName?: string): { content: st
 function parseDiagram(filePath: string, stdinFileName?: string): Diagram {
   const { content, fileName } = readSchemaFile(filePath, stdinFileName);
   try {
-    return parseSchemaFile(content, fileName);
+    const unread: string[] = [];
+    const diagram = parseSchemaFile(content, fileName, (statement) => unread.push(statement));
+    if (unread.length) {
+      console.error(yellow(`Warning: the result is incomplete. Statements that could not be read: ${unread.length}`));
+      for (const statement of unread) console.error(yellow(`  ${statement.replace(/\s+/g, " ").slice(0, 120)}`));
+    }
+    return diagram;
   } catch (err) {
     die(`Failed to parse ${filePath}: ${err instanceof Error ? err.message : String(err)}`);
   }

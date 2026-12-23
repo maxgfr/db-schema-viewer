@@ -248,6 +248,15 @@ const diagram = parseSQLToDiagram(sqlContent, "My Schema");
 const dbType = detectDatabaseType(sqlContent); // "postgresql" | "mysql" | ...
 ```
 
+### Statements that cannot be read
+
+A SQL statement that describes the schema and cannot be read does not stop the others. `parseSchemaFile` takes a callback that receives each of them, so that an incomplete diagram does not pass for a complete one. The CLI prints them on stderr.
+
+```ts
+const unread: string[] = [];
+const diagram = parseSchemaFile(content, "dump.sql", (statement) => unread.push(statement));
+```
+
 ## Export
 
 ```ts

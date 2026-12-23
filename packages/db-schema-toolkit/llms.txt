@@ -192,7 +192,7 @@ import { parseSchemaFile } from "db-schema-toolkit";
 import { exportDiagramToMarkdown } from "db-schema-toolkit/export";
 import { analyzeSchema, diffSchemas } from "db-schema-toolkit/analysis";
 
-const diagram = parseSchemaFile(schemaContent, "schema.ts");
+const diagram = parseSchemaFile(schemaContent, "schema.ts"); // optional 3rd argument: called with each SQL statement that could not be read
 const markdown = exportDiagramToMarkdown(diagram);
 const analysis = analyzeSchema(diagram);
 const diff = diffSchemas(oldDiagram, newDiagram);

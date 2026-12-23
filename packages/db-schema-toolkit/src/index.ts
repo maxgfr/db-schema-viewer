@@ -28,7 +28,7 @@ export type {
 } from "./parsing/types";
 
 // ── SQL ─────────────────────────────────────────────────────────
-export { parseSQLToDiagram, parseSQLWithType } from "./sql/index";
+export { parseSQLToDiagram, parseSQLWithType, type OnUnread } from "./sql/index";
 export { detectDatabaseType } from "./sql/detect-db-type";
 
 // ── ORM parsers ─────────────────────────────────────────────────
