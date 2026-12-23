@@ -400,6 +400,8 @@ export const de: Record<string, string> = {
   "diff.addedRelationships": "Hinzugefügte Beziehungen",
   "diff.removedRelationships": "Entfernte Beziehungen",
   "diff.identical": "Die Schemata sind identisch.",
+  "diff.noKnownDifference": "Kein Unterschied in dem Teil, der gelesen werden konnte.",
+  "diff.incomplete": "Dieser Vergleich ist unvollständig. Nicht lesbare Anweisungen der neuen Datei: {count}. Was sie anlegen, kann als entfernt erscheinen, und andere Änderungen können fehlen.",
   "diff.analyzeWithAI": "Mit KI analysieren",
   "diff.analyzingMigration": "Migration wird analysiert...",
   "diff.compareAnother": "Ein weiteres Schema vergleichen",

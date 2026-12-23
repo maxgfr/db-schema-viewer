@@ -400,6 +400,8 @@ export const es: Record<string, string> = {
   "diff.addedRelationships": "Relaciones a\u00f1adidas",
   "diff.removedRelationships": "Relaciones eliminadas",
   "diff.identical": "Los esquemas son id\u00e9nticos.",
+  "diff.noKnownDifference": "No hay diferencias en la parte que se pudo leer.",
+  "diff.incomplete": "Esta comparación está incompleta. Sentencias del nuevo archivo que no se pudieron leer: {count}. Lo que crean puede aparecer como eliminado y pueden faltar otros cambios.",
   "diff.analyzeWithAI": "Analizar con IA",
   "diff.analyzingMigration": "Analizando migraci\u00f3n...",
   "diff.compareAnother": "Comparar otro esquema",

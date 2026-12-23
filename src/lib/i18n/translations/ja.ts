@@ -400,6 +400,8 @@ export const ja: Record<string, string> = {
   "diff.addedRelationships": "追加されたリレーション",
   "diff.removedRelationships": "削除されたリレーション",
   "diff.identical": "スキーマは同一です。",
+  "diff.noKnownDifference": "読み取れた部分に違いはありません。",
+  "diff.incomplete": "この比較は不完全です。新しいファイルで読み取れなかったステートメント: {count}。それらが作成するものは削除済みと表示されることがあり、他の変更が抜けている可能性もあります。",
   "diff.analyzeWithAI": "AIで分析",
   "diff.analyzingMigration": "マイグレーションを分析中...",
   "diff.compareAnother": "別のスキーマを比較",

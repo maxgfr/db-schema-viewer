@@ -400,6 +400,8 @@ export const en: Record<string, string> = {
   "diff.addedRelationships": "Added Relationships",
   "diff.removedRelationships": "Removed Relationships",
   "diff.identical": "The schemas are identical.",
+  "diff.noKnownDifference": "No difference in the part that could be read.",
+  "diff.incomplete": "This comparison is incomplete. Statements of the new file that could not be read: {count}. What they create can appear as removed, and other changes can be missing.",
   "diff.analyzeWithAI": "Analyze with AI",
   "diff.analyzingMigration": "Analyzing migration...",
   "diff.compareAnother": "Compare another schema",

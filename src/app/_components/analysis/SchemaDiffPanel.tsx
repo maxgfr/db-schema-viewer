@@ -3,12 +3,12 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { X, Upload, Plus, Minus, RefreshCw, ArrowRight, Brain, Loader2 } from "lucide-react";
+import { X, Upload, Plus, Minus, RefreshCw, ArrowRight, Brain, Loader2, TriangleAlert } from "lucide-react";
 import { useTranslation } from "@/lib/i18n/context";
 import type { Diagram } from "db-schema-toolkit";
 import { diffSchemas, type SchemaDiff, type TableDiff, type FieldDiff } from "db-schema-toolkit/analysis";
 import { parseSchemaInput } from "@/lib/parsing/parse-input";
-import { warnUnread } from "@/lib/parsing/warn-unread";
+import { listUnread } from "@/lib/parsing/warn-unread";
 import { isConfigured } from "llm-connect";
 import { loadAISettings } from "@/lib/storage/ai-settings";
 import { querySchema, schemaToPromptContext } from "db-schema-toolkit/ai";
@@ -97,7 +97,7 @@ function TableDiffCard({ diff }: { diff: TableDiff }) {
 }
 
 /** The diff's counts in the interface language (the toolkit's summary is English). */
-function diffSummaryText(diff: SchemaDiff, t: (key: string, params?: Record<string, string | number>) => string): string {
+function diffSummaryText(diff: SchemaDiff, incomplete: boolean, t: (key: string, params?: Record<string, string | number>) => string): string {
   const counts: [string, number][] = [
     ["diff.addedTables", diff.addedTables.length],
     ["diff.removedTables", diff.removedTables.length],
@@ -106,12 +106,14 @@ function diffSummaryText(diff: SchemaDiff, t: (key: string, params?: Record<stri
     ["diff.removedRelationships", diff.removedRelationships.length],
   ];
   const parts = counts.filter(([, n]) => n > 0).map(([key, n]) => `${t(key)}: ${n}`);
-  return parts.length > 0 ? parts.join(" · ") : t("diff.identical");
+  return parts.length > 0 ? parts.join(" · ") : t(incomplete ? "diff.noKnownDifference" : "diff.identical");
 }
 
 export function SchemaDiffPanel({ currentDiagram, onClose }: SchemaDiffPanelProps) {
   const { t } = useTranslation();
   const [diff, setDiff] = useState<SchemaDiff | null>(null);
+  /** Statements of the compared file that were not read: with any, the comparison is not complete. */
+  const [unread, setUnread] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -152,6 +154,7 @@ export function SchemaDiffPanel({ currentDiagram, onClose }: SchemaDiffPanelProp
     // field names alone the model cannot tell what a migration does
     const diffSummary = [
       diff.summary,
+      unread.length > 0 ? `This comparison is incomplete: ${unread.length} statement(s) of the new schema could not be read. What they create can wrongly appear as removed.` : "",
       diff.addedTables.length > 0 ? `Added tables: ${diff.addedTables.join(", ")}` : "",
       diff.removedTables.length > 0 ? `Removed tables: ${diff.removedTables.join(", ")}` : "",
       ...diff.modifiedTables.map((t) => {
@@ -183,7 +186,7 @@ export function SchemaDiffPanel({ currentDiagram, onClose }: SchemaDiffPanelProp
       if (aiController.current === controller) setIsAnalyzing(false);
       if (!controller.signal.aborted) toast.error(t("diff.aiAnalysisFailed"));
     }
-  }, [diff, currentDiagram, t]);
+  }, [diff, unread, currentDiagram, t]);
 
   const handleFile = useCallback(async (file: File) => {
     compareController.current?.abort();
@@ -195,16 +198,16 @@ export function SchemaDiffPanel({ currentDiagram, onClose }: SchemaDiffPanelProp
     try {
       const content = await file.text();
       controller.signal.throwIfAborted();
-      let unread: string[] = [];
-      const project = await parseSchemaInput(content, file.name, controller.signal, (statements) => { unread = statements; });
+      let missing: string[] = [];
+      const project = await parseSchemaInput(content, file.name, controller.signal, (statements) => { missing = statements; });
       controller.signal.throwIfAborted();
       newDiagramRef.current = project.diagram;
       const result = diffSchemas(currentDiagram, project.diagram);
       setDiff(result);
+      setUnread(missing);
       setAiAnalysis("");
-      // The missing statements would show up as removed tables
-      if (unread.length) warnUnread(unread, t);
-      else toast.success(diffSummaryText(result, t));
+      // The panel lists the missing statements for as long as it shows the comparison
+      if (!missing.length) toast.success(diffSummaryText(result, false, t));
     } catch (error) {
       if (!controller.signal.aborted) toast.error(t("diff.failedToParse"), { description: error instanceof Error ? error.message : undefined });
     } finally { if (compareController.current === controller) setIsComparing(false); }
@@ -215,6 +218,7 @@ export function SchemaDiffPanel({ currentDiagram, onClose }: SchemaDiffPanelProp
     aiController.current = null;
     setIsAnalyzing(false);
     setDiff(null);
+    setUnread([]);
     setAiAnalysis("");
   }, []);
 
@@ -319,11 +323,23 @@ export function SchemaDiffPanel({ currentDiagram, onClose }: SchemaDiffPanelProp
               </>
             ) : (
               <>
+                {unread.length > 0 && (
+                  <div role="alert" className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3">
+                    <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <div className="min-w-0 space-y-2 text-sm text-foreground">
+                      <p>{t("diff.incomplete", { count: unread.length })}</p>
+                      <ul className="space-y-1 font-mono text-xs text-muted-foreground">
+                        {listUnread(unread, t).map((line, i) => <li key={i} className="break-words">{line}</li>)}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
                 <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-4 py-3">
-                  <p className="text-sm font-medium text-indigo-600 dark:text-indigo-300">{diffSummaryText(diff, t)}</p>
+                  <p className="text-sm font-medium text-indigo-600 dark:text-indigo-300">{diffSummaryText(diff, unread.length > 0, t)}</p>
                 </div>
 
-                {noChanges && (
+                {noChanges && unread.length === 0 && (
                   <p className="text-center text-sm text-muted-foreground py-6">
                     {t("diff.identical")}
                   </p>

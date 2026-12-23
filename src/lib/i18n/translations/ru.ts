@@ -400,6 +400,8 @@ export const ru: Record<string, string> = {
   "diff.addedRelationships": "Добавленные связи",
   "diff.removedRelationships": "Удалённые связи",
   "diff.identical": "Схемы идентичны.",
+  "diff.noKnownDifference": "В прочитанной части различий нет.",
+  "diff.incomplete": "Это сравнение неполное. Инструкций нового файла, которые не удалось прочитать: {count}. То, что они создают, может отображаться как удалённое, а другие изменения могут отсутствовать.",
   "diff.analyzeWithAI": "Анализировать с ИИ",
   "diff.analyzingMigration": "Анализ миграции...",
   "diff.compareAnother": "Сравнить другую схему",

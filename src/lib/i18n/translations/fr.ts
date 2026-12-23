@@ -400,6 +400,8 @@ export const fr: Record<string, string> = {
   "diff.addedRelationships": "Relations ajout\u00e9es",
   "diff.removedRelationships": "Relations supprim\u00e9es",
   "diff.identical": "Les sch\u00e9mas sont identiques.",
+  "diff.noKnownDifference": "Aucune différence dans la partie qui a pu être lue.",
+  "diff.incomplete": "Cette comparaison est incomplète. Instructions du nouveau fichier qui n’ont pas pu être lues : {count}. Ce qu’elles créent peut apparaître comme supprimé, et d’autres changements peuvent manquer.",
   "diff.analyzeWithAI": "Analyser avec l\u2019IA",
   "diff.analyzingMigration": "Analyse de la migration...",
   "diff.compareAnother": "Comparer un autre sch\u00e9ma",

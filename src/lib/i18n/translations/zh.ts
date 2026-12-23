@@ -400,6 +400,8 @@ export const zh: Record<string, string> = {
   "diff.addedRelationships": "新增的关系",
   "diff.removedRelationships": "移除的关系",
   "diff.identical": "两个架构完全相同。",
+  "diff.noKnownDifference": "可读取的部分没有差异。",
+  "diff.incomplete": "此比较不完整。新文件中无法读取的语句：{count}。它们创建的内容可能显示为已删除，其他更改也可能缺失。",
   "diff.analyzeWithAI": "使用 AI 分析",
   "diff.analyzingMigration": "正在分析迁移...",
   "diff.compareAnother": "对比另一个架构",
