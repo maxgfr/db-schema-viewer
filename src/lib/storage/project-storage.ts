@@ -36,6 +36,10 @@ export type StoredDiagram = z.infer<typeof StoredDiagramSchema>;
 export interface SaveResult {
   /** The source code did not fit in storage; the rest of the project was saved. */
   sourceDropped: boolean;
+  /** Another tab changed the project meanwhile: this version was saved under a new id, as this copy. */
+  copy?: Project;
+  /** Another tab changed the project and this one only its view: nothing was written, this is the stored project. */
+  newer?: Project;
 }
 
 function toEntry(project: Project): StoredDiagram {
@@ -146,18 +150,49 @@ async function migrateFromLocalStorage(db: IDBDatabase): Promise<void> {
   }
 }
 
-async function writeTo(db: IDBDatabase, id: string, record: unknown, entry: StoredDiagram): Promise<void> {
-  const tx = db.transaction([RECORDS, ENTRIES], "readwrite");
-  const done = completion(tx);
-  tx.objectStore(RECORDS).put(record, id);
-  tx.objectStore(ENTRIES).put(entry, id);
-  await done;
+/** What this tab knows of the stored project: when it was saved, and whether its own changes go beyond the view. */
+interface Base {
+  updatedAt: string;
+  changes(stored: Project): { stored: boolean; own: boolean };
 }
 
-async function write(id: string, record: Project, entry: StoredDiagram): Promise<void> {
-  await writeTo(await openDatabase(), id, record, entry);
+/** Reads and writes in one transaction, so that two tabs cannot both believe that nothing changed. */
+async function writeTo(db: IDBDatabase, project: Project, base?: Base): Promise<Pick<SaveResult, "copy" | "newer">> {
+  const tx = db.transaction([RECORDS, ENTRIES], "readwrite");
+  const done = completion(tx);
+  const id = project.diagram.id;
+  let copy: Project | undefined;
+  if (base) {
+    const entry = StoredDiagramSchema.safeParse(await result(tx.objectStore(ENTRIES).get(id))).data;
+    // The dates differ after each save of another tab; its content only when it changed more than the view
+    const stored = entry && entry.updatedAt !== base.updatedAt ? parseRecord(await result(tx.objectStore(RECORDS).get(id))) : null;
+    if (stored && !sameContent(stored, project)) {
+      const changed = base.changes(stored);
+      if (changed.stored && !changed.own) return { newer: stored };
+      if (changed.stored) copy = numbered(fork(project));
+    }
+  }
+  const written = copy ?? project;
+  tx.objectStore(RECORDS).put(written, written.diagram.id);
+  tx.objectStore(ENTRIES).put(toEntry(written), written.diagram.id);
+  await done;
+  return copy ? { copy } : {};
+}
+
+async function write(project: Project, base?: Project): Promise<Pick<SaveResult, "copy" | "newer">> {
+  const written = await writeTo(await openDatabase(), project, base && {
+    updatedAt: toEntry(base).updatedAt,
+    changes: (stored) => ({ stored: !sameContent(stored, base), own: !sameContent(project, base) }),
+  });
   // Saved for real: an older copy stashed while the page was leaving is obsolete.
-  try { sessionStorage.removeItem(UNSAVED_KEY); } catch { /* blocked: nothing was stashed */ }
+  try {
+    const stashed = readStash();
+    if (stashed && stashed.project.diagram.id === project.diagram.id && toEntry(stashed.project).updatedAt > toEntry(project).updatedAt) {
+      // Newer than this save, which it follows
+      if (!written.copy && !written.newer) sessionStorage.setItem(UNSAVED_KEY, JSON.stringify({ ...stashed, base: toEntry(project).updatedAt }));
+    } else sessionStorage.removeItem(UNSAVED_KEY);
+  } catch { /* blocked: nothing was stashed */ }
+  return written;
 }
 
 /** Drops the challenge history of diagrams deleted before deleting one removed it too. */
@@ -175,17 +210,42 @@ async function pruneOrphanedHistory(db: IDBDatabase): Promise<void> {
   pruneChallengeHistory(ids);
 }
 
+interface Stash {
+  project: Project;
+  /** When the project that this tab had opened or last saved was written. */
+  base?: string;
+  /** Whether it differs from that one by more than its view. */
+  changed?: boolean;
+}
+
+/** Older versions stashed the project alone. */
+function readStash(): Stash | null {
+  const raw = sessionStorage.getItem(UNSAVED_KEY);
+  if (raw === null) return null;
+  try {
+    const data = JSON.parse(raw);
+    const project = parseRecord(data?.project ?? data);
+    return project && (data.project ? { ...data, project } : { project });
+  } catch {
+    return null;
+  }
+}
+
+/** id → id of the copy that kept what this tab had not saved before a reload. */
+const recoveredCopies = new Map<string, string>();
+
 /** Keeps the stashed project unless IndexedDB already holds a newer copy. */
 async function recoverUnsaved(db: IDBDatabase): Promise<void> {
-  let raw: string | null;
-  try { raw = sessionStorage.getItem(UNSAVED_KEY); } catch { return; }
-  if (raw === null) return;
-  let stashed: Project | null = null;
-  try { stashed = parseRecord(JSON.parse(raw)); } catch { /* unreadable: dropped */ }
-  if (stashed) {
-    const id = stashed.diagram.id;
+  let stash: Stash | null;
+  try { stash = readStash(); } catch { return; }
+  if (stash) {
+    const { project, base, changed } = stash;
+    const id = project.diagram.id;
     const stored = parseRecord(await result(db.transaction(RECORDS, "readonly").objectStore(RECORDS).get(id)));
-    if (!stored || (stashed.updatedAt ?? "") > (stored.updatedAt ?? "")) await writeTo(db, id, stashed, toEntry(stashed));
+    if (base !== undefined) {
+      const { copy } = await writeTo(db, project, { updatedAt: base, changes: () => ({ stored: true, own: changed !== false }) });
+      if (copy) recoveredCopies.set(id, copy.diagram.id);
+    } else if (!stored || (project.updatedAt ?? "") > (stored.updatedAt ?? "")) await writeTo(db, project);
   }
   try { sessionStorage.removeItem(UNSAVED_KEY); } catch { /* removed on the next start */ }
 }
@@ -202,11 +262,13 @@ async function removeEntry(id: string): Promise<void> {
 
 /**
  * Synchronously keeps a project whose save cannot finish before the page goes, for this tab
- * only; the next start saves it. False when it did not fit.
+ * only; the next start saves it. `base` is the project as this tab opened or last saved it.
+ * False when it did not fit.
  */
-export function stashUnsavedProject(project: Project): boolean {
+export function stashUnsavedProject(project: Project, base?: Project): boolean {
   try {
-    sessionStorage.setItem(UNSAVED_KEY, JSON.stringify(project));
+    const stash: Stash = { project, ...(base && { base: toEntry(base).updatedAt, changed: !sameContent(project, base) }) };
+    sessionStorage.setItem(UNSAVED_KEY, JSON.stringify(stash));
     return true;
   } catch {
     return false;
@@ -217,17 +279,16 @@ export function stashUnsavedProject(project: Project): boolean {
  * One atomic record per project. Validation happens on import and load, not on every autosave.
  * When storage is full, the project is saved again without its source code. Rejects when the
  * project could not be stored.
+ *
+ * `base` is the project as this tab opened or last saved it. With it, a project that another tab
+ * changed since is never overwritten: see `copy` and `newer`.
  */
-export async function saveProject(project: Project): Promise<SaveResult> {
-  const id = project.diagram.id;
-  const entry = toEntry(project);
+export async function saveProject(project: Project, base?: Project): Promise<SaveResult> {
   try {
-    await write(id, project, entry);
-    return { sourceDropped: false };
+    return { sourceDropped: false, ...(await write(project, base)) };
   } catch (error) {
     if (!isQuotaExceeded(error) || project.diagram.sourceContent === undefined) throw error;
-    await write(id, { ...project, diagram: { ...project.diagram, sourceContent: undefined } }, entry);
-    return { sourceDropped: true };
+    return { sourceDropped: true, ...(await write({ ...project, diagram: { ...project.diagram, sourceContent: undefined } }, base)) };
   }
 }
 export async function saveDiagram(diagram: Diagram): Promise<void> {
@@ -283,14 +344,24 @@ export async function resetProjectStorageForTests(): Promise<void> {
   if (current) (await current.catch(() => null))?.close();
 }
 
-function sameDiagram(a: Project, b: Project): boolean {
-  return encodeState(a.diagram) === encodeState(b.diagram);
+/** A stored project comes back with its keys in the order of the schema: compare both that way. */
+function normalized(project: Project): Project {
+  return ProjectSchema.safeParse(project).data ?? project;
 }
-function sameContent(a: Project, b: Project): boolean {
-  return sameDiagram(a, b) && JSON.stringify(a.annotations) === JSON.stringify(b.annotations);
+function sameDiagram(a: Project, b: Project): boolean {
+  return encodeState(normalized(a).diagram) === encodeState(normalized(b).diagram);
+}
+/** The same schema, layout and notes; the view and the original source are not compared. */
+export function sameContent(a: Project, b: Project): boolean {
+  return a === b || (sameDiagram(a, b) && JSON.stringify(normalized(a).annotations) === JSON.stringify(normalized(b).annotations));
 }
 function fork(project: Project): Project {
   return { ...project, diagram: { ...project.diagram, id: generateId() } };
+}
+/** "Shop" → "Shop (2)" → "Shop (3)": the recent list shows both versions. */
+function numbered(project: Project): Project {
+  const [, name, number] = project.diagram.name.match(/^([\s\S]*?)(?: \((\d{1,2})\))?$/)!;
+  return { ...project, diagram: { ...project.diagram, name: `${name} (${Number(number ?? 1) + 1})` } };
 }
 
 /** An incoming project never silently overwrites a different local project with the same id. */
@@ -300,13 +371,15 @@ export async function withoutIdConflict(incoming: Project): Promise<Project> {
 }
 
 /**
- * A reload reopens the local copy of the link; any other visit to a link whose id exists
+ * A reload reopens the local copy of the link, or the copy that kept what was not saved in this
+ * tab when another one changed the project; any other visit to a link whose id exists
  * locally with different content opens it under a new id.
  */
 export async function resolveSharedProject(shared: Project, reload: boolean): Promise<Project> {
   const stored = await loadProject(shared.diagram.id);
   if (!stored) return shared;
-  if (reload) return stored;
+  const recovered = reload && recoveredCopies.get(shared.diagram.id);
+  if (reload) return (recovered && (await loadProject(recovered))) || stored;
   // Only restore a source belonging to exactly the same shared schema and layout.
   const withSource = stored.diagram.sourceContent && sameDiagram(stored, shared)
     ? { ...shared, diagram: { ...shared.diagram, sourceContent: stored.diagram.sourceContent } }

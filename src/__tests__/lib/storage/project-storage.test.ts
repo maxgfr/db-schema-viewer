@@ -158,6 +158,50 @@ describe("a project stashed while the page was leaving", () => {
     expect((await loadDiagram("test-1"))?.name).toBe("Newer");
   });
 
+  describe("with the project as it was opened", () => {
+    const opened = { ...createProject(testDiagram), updatedAt: "2026-02-01T00:00:00.000Z" };
+    const noted = (text: string, minute: number) => ({ ...opened, updatedAt: `2026-02-01T00:0${minute}:00.000Z`, annotations: [{ id: "n", text, x: 0, y: 0, color: "0" }] });
+    const restart = async () => { await resetProjectStorageForTests(); return (await listDiagrams()).map((d) => d.name).sort(); };
+
+    it("replaces the one that it continues", async () => {
+      await saveProject(opened);
+      stashUnsavedProject(noted("mine", 2), opened);
+      expect(await restart()).toEqual(["Test Schema"]);
+      expect((await loadProject("test-1"))?.annotations[0]?.text).toBe("mine");
+    });
+
+    it("becomes a copy when another tab saved meanwhile, and the reload opens it", async () => {
+      await saveProject(opened);
+      await saveProject(noted("other tab", 1));
+      stashUnsavedProject(noted("mine", 2), opened);
+      expect(await restart()).toEqual(["Test Schema", "Test Schema (2)"]);
+      expect((await loadProject("test-1"))?.annotations[0]?.text).toBe("other tab");
+      expect((await resolveSharedProject(createProject(testDiagram), true)).annotations[0]?.text).toBe("mine");
+    });
+
+    it("is left out when it only holds another view", async () => {
+      await saveProject(opened);
+      await saveProject(noted("other tab", 1));
+      stashUnsavedProject({ ...opened, updatedAt: "2026-02-01T00:02:00.000Z", viewSettings: { coloredEdges: true } }, opened);
+      expect(await restart()).toEqual(["Test Schema"]);
+      expect((await loadProject("test-1"))?.annotations[0]?.text).toBe("other tab");
+    });
+
+    it("stays while an earlier save of this tab ends, and continues it", async () => {
+      await saveProject(opened);
+      stashUnsavedProject(noted("last words", 2), opened);
+      await saveProject(noted("last", 1), opened);
+      expect(await restart()).toEqual(["Test Schema"]);
+      expect((await loadProject("test-1"))?.annotations[0]?.text).toBe("last words");
+    });
+
+    it("written by the version before is still saved", async () => {
+      sessionStorage.setItem("db-schema-viewer:unsaved-project", JSON.stringify(noted("old format", 1)));
+      expect(await restart()).toEqual(["Test Schema"]);
+      expect((await loadProject("test-1"))?.annotations[0]?.text).toBe("old format");
+    });
+  });
+
   it("is dropped once the project is saved", async () => {
     await listDiagrams(); // the page has started
     stashUnsavedProject(createProject(testDiagram));

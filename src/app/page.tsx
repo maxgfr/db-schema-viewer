@@ -16,6 +16,8 @@ export default function Home() {
   const { project, sessionKey, saveStatus, openProject, updateProject, closeProject, flush } = useProjectSession({
     confirmDiscard: () => window.confirm(t("project.confirmDiscardUnsaved")),
     onSourceDropped: () => toast.warning(t("project.sourceDropped")),
+    onSavedAsCopy: (name) => toast.warning(t("project.savedAsCopy", { name })),
+    onNewerVersion: () => toast.info(t("project.newerVersion")),
   });
   const [mounted, setMounted] = useState(false);
   const initialized = useRef(false);
@@ -34,8 +36,12 @@ export default function Home() {
     }
     const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
     // The local copy is read from IndexedDB first; the landing page is not shown in between.
-    void resolveSharedProject({ ...createProject(shared.diagram), ...shared }, navigation?.type === "reload")
-      .then(openProject)
+    const reload = navigation?.type === "reload";
+    void resolveSharedProject({ ...createProject(shared.diagram), ...shared }, reload)
+      .then((resolved) => {
+        if (reload && resolved.diagram.id !== shared.diagram.id) toast.warning(t("project.savedAsCopy", { name: resolved.diagram.name }));
+        return openProject(resolved);
+      })
       .finally(() => setMounted(true));
   }, [openProject, t]);
 

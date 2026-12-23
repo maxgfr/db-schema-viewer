@@ -4,7 +4,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useProjectSession } from "@/hooks/use-project-session";
 import { createProject } from "@/lib/project/project";
-import { loadProject, resetProjectStorageForTests } from "@/lib/storage/project-storage";
+import { listDiagrams, loadProject, resetProjectStorageForTests } from "@/lib/storage/project-storage";
 const project = createProject({ id: "a", name: "A", databaseType: "postgresql", tables: [], relationships: [], createdAt: "2026-01-01" });
 beforeEach(async () => {
   await resetProjectStorageForTests();
@@ -115,4 +115,56 @@ it("asks before the page closes after a failed save", async () => {
   const leaving = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(leaving);
   expect(leaving.defaultPrevented).toBe(true);
+});
+
+const note = (text: string) => ({ annotations: [{ id: "note", text, x: 0, y: 0, color: "0" }] });
+/** The same project open in two tabs, both saved once. */
+async function twoTabs(options = {}) {
+  const a = renderHook(useProjectSession);
+  await act(async () => { await a.result.current.openProject(project); });
+  await autosave();
+  const b = renderHook(() => useProjectSession(options));
+  await act(async () => { await b.result.current.openProject((await loadProject("a"))!); });
+  await autosave();
+  return { a: a.result, b: b.result };
+}
+
+it("does not lose the note of another tab when this one only moves the view", async () => {
+  const onNewerVersion = vi.fn();
+  const { a, b } = await twoTabs({ onNewerVersion });
+  act(() => { a.current.updateProject(note("from A")); });
+  await autosave();
+  const key = b.current.sessionKey;
+  act(() => { b.current.updateProject({ viewSettings: { viewport: { x: 5, y: 5, zoom: 1 } } }); });
+  await autosave();
+  await autosave();
+  expect((await loadProject("a"))?.annotations[0]?.text).toBe("from A");
+  expect(b.current.project?.annotations[0]?.text).toBe("from A");
+  expect(b.current.project?.viewSettings.viewport?.x).toBe(5);
+  expect(b.current.sessionKey).toBeGreaterThan(key);
+  expect(b.current.saveStatus).toBe("saved");
+  expect(onNewerVersion).toHaveBeenCalledTimes(1);
+  // The view that B saved is no conflict for A
+  act(() => { a.current.updateProject(note("again from A")); });
+  await autosave();
+  expect((await loadProject("a"))?.annotations[0]?.text).toBe("again from A");
+  expect(await listDiagrams()).toHaveLength(1);
+});
+it("keeps both versions when two tabs change the project", async () => {
+  const onSavedAsCopy = vi.fn();
+  const { a, b } = await twoTabs({ onSavedAsCopy });
+  act(() => { a.current.updateProject(note("from A")); });
+  await autosave();
+  act(() => { b.current.updateProject(note("from B")); });
+  await autosave();
+  expect((await loadProject("a"))?.annotations[0]?.text).toBe("from A");
+  const copy = b.current.project!;
+  expect([copy.diagram.name, copy.annotations[0]?.text, b.current.saveStatus]).toEqual(["A (2)", "from B", "saved"]);
+  expect(onSavedAsCopy).toHaveBeenCalledExactlyOnceWith("A (2)");
+  // Both go on, each in its own project
+  act(() => { b.current.updateProject(note("more from B")); });
+  await autosave();
+  expect((await loadProject(copy.diagram.id))?.annotations[0]?.text).toBe("more from B");
+  expect((await loadProject("a"))?.annotations[0]?.text).toBe("from A");
+  expect(await listDiagrams()).toHaveLength(2);
 });

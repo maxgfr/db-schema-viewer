@@ -10,6 +10,8 @@ export const en: Record<string, string> = {
   "project.retry": "Retry",
   "project.confirmDiscardUnsaved": "This project could not be saved. Leave it and lose the unsaved changes?",
   "project.sourceDropped": "Browser storage is full: the project was saved without its source code.",
+  "project.savedAsCopy": "This project was also changed in another tab. Your version is now a separate project: “{name}”.",
+  "project.newerVersion": "This project was changed in another tab. The latest version is shown.",
   "project.file": "Project file",
   "project.fileDescription": "Save the schema, source, notes and view as a file you can import again. API keys, conversations and dump data are excluded.",
   "project.invalid": "This project is unavailable or invalid.",

@@ -10,6 +10,8 @@ export const de: Record<string, string> = {
   "project.retry": "Erneut versuchen",
   "project.confirmDiscardUnsaved": "Dieses Projekt konnte nicht gespeichert werden. Trotzdem verlassen und ungespeicherte Änderungen verwerfen?",
   "project.sourceDropped": "Der Browserspeicher ist voll: Das Projekt wurde ohne seinen Quellcode gespeichert.",
+  "project.savedAsCopy": "Dieses Projekt wurde auch in einem anderen Tab geändert. Deine Version ist jetzt ein eigenes Projekt: „{name}“.",
+  "project.newerVersion": "Dieses Projekt wurde in einem anderen Tab geändert. Die neueste Version wird angezeigt.",
   "project.file": "Projektdatei",
   "project.fileDescription": "Schema, Quelltext, Notizen und Ansicht als importierbare Datei speichern. API-Schlüssel, Gespräche und Dump-Daten sind ausgeschlossen.",
   "project.invalid": "Dieses Projekt ist nicht verfügbar oder ungültig.",

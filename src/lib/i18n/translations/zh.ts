@@ -10,6 +10,8 @@ export const zh: Record<string, string> = {
   "project.retry": "重试",
   "project.confirmDiscardUnsaved": "无法保存此项目。仍要离开并丢失未保存的更改吗？",
   "project.sourceDropped": "浏览器存储空间已满：项目已保存，但未包含源代码。",
+  "project.savedAsCopy": "此项目在另一个标签页中也被修改。您的版本现已成为单独的项目：“{name}”。",
+  "project.newerVersion": "此项目已在另一个标签页中修改。现在显示的是最新版本。",
   "project.file": "项目文件",
   "project.fileDescription": "将数据库结构、源代码、注释和视图保存为可重新导入的文件。不包含 API 密钥、对话和转储数据。",
   "project.invalid": "此项目不可用或无效。",

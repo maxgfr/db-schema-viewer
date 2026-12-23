@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { saveProject, stashUnsavedProject } from "@/lib/storage/project-storage";
+import { sameContent, saveProject, stashUnsavedProject } from "@/lib/storage/project-storage";
 import type { Project } from "@/lib/project/project";
 
 export type SaveStatus = "saving" | "saved" | "error";
@@ -11,6 +11,10 @@ export interface ProjectSessionOptions {
   confirmDiscard?: () => boolean;
   /** Called once per project when storage is full and its source code was not saved. */
   onSourceDropped?: () => void;
+  /** Called when another tab changed the project too: this version goes on as a copy with this name. */
+  onSavedAsCopy?: (name: string) => void;
+  /** Called when the changes of another tab replaced the project, unchanged in this one. */
+  onNewerVersion?: () => void;
 }
 
 export function useProjectSession(options: ProjectSessionOptions = {}) {
@@ -19,6 +23,8 @@ export function useProjectSession(options: ProjectSessionOptions = {}) {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("saved");
   const current = useRef<Project | null>(null);
   const persisted = useRef<Project | null>(null);
+  /** The project as storage had it when this tab last opened or saved it. */
+  const base = useRef<Project | null>(null);
   const sourceDroppedFor = useRef<string | null>(null);
   const saveFailed = useRef(false);
   const callbacks = useRef(options);
@@ -28,15 +34,34 @@ export function useProjectSession(options: ProjectSessionOptions = {}) {
   const queue = useRef<Promise<boolean>>(Promise.resolve(true));
 
   const flush = useCallback((): Promise<boolean> => {
-    const run = async () => {
+    const run = async (): Promise<boolean> => {
       const snapshot = current.current;
       if (!snapshot || snapshot === persisted.current) return true;
       try {
-        const { sourceDropped } = await saveProject(snapshot);
-        persisted.current = snapshot;
+        const opened = base.current ?? snapshot;
+        const { sourceDropped, copy, newer } = await saveProject(snapshot, opened);
         saveFailed.current = false;
-        if (current.current === snapshot) setSaveStatus("saved");
-        const id = snapshot.diagram.id;
+        const latest = current.current ?? snapshot;
+        if (newer) {
+          // Edited while it was read: now it has something to save as a copy
+          if (!sameContent(latest, opened)) return run();
+          base.current = newer;
+          current.current = { ...newer, viewSettings: latest.viewSettings, updatedAt: latest.updatedAt };
+          setProject(current.current);
+          setSessionKey((key) => key + 1);
+          callbacks.current.onNewerVersion?.();
+          return true;
+        }
+        base.current = persisted.current = copy ?? snapshot;
+        if (copy) {
+          const { id, name } = copy.diagram;
+          current.current = latest === snapshot ? copy
+            : { ...latest, diagram: { ...latest.diagram, id, name: latest.diagram.name === snapshot.diagram.name ? name : latest.diagram.name } };
+          setProject(current.current);
+          callbacks.current.onSavedAsCopy?.(current.current.diagram.name);
+        }
+        if (current.current === persisted.current) setSaveStatus("saved");
+        const id = (copy ?? snapshot).diagram.id;
         if (sourceDropped && sourceDroppedFor.current !== id) {
           sourceDroppedFor.current = id;
           callbacks.current.onSourceDropped?.();
@@ -62,6 +87,7 @@ export function useProjectSession(options: ProjectSessionOptions = {}) {
     // Retain an unsaved project in memory until the user retries, exports or discards it.
     if (!(await leaveCurrent())) return false;
     current.current = next;
+    base.current = next;
     setProject(next);
     setSessionKey((key) => key + 1);
     setSaveStatus("saving");
@@ -80,6 +106,7 @@ export function useProjectSession(options: ProjectSessionOptions = {}) {
   const closeProject = useCallback(async () => {
     if (!(await leaveCurrent())) return false;
     current.current = null;
+    base.current = null;
     setProject(null);
     setSaveStatus("saved");
     return true;
@@ -98,7 +125,7 @@ export function useProjectSession(options: ProjectSessionOptions = {}) {
       void flush();
       // IndexedDB may not finish before the page goes: keep a copy for the next start (a
       // reload), and ask the user to stay when saving already failed or even that is refused.
-      if (!stashUnsavedProject(pending) || saveFailed.current) event.preventDefault();
+      if (!stashUnsavedProject(pending, base.current ?? pending) || saveFailed.current) event.preventDefault();
     };
     const onVisibility = () => { if (document.visibilityState === "hidden") void flush(); };
     window.addEventListener("beforeunload", beforeUnload);

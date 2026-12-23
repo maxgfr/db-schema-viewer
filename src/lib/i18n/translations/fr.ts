@@ -10,6 +10,8 @@ export const fr: Record<string, string> = {
   "project.retry": "Réessayer",
   "project.confirmDiscardUnsaved": "Ce projet n'a pas pu être enregistré. Le quitter et perdre les modifications non enregistrées ?",
   "project.sourceDropped": "Le stockage du navigateur est plein : le projet a été enregistré sans son code source.",
+  "project.savedAsCopy": "Ce projet a aussi été modifié dans un autre onglet. Votre version est maintenant un projet séparé : « {name} ».",
+  "project.newerVersion": "Ce projet a été modifié dans un autre onglet. La dernière version est affichée.",
   "project.file": "Fichier de projet",
   "project.fileDescription": "Sauvegardez le schéma, la source, les notes et la vue dans un fichier réimportable. Les clés API, conversations et données des dumps sont exclues.",
   "project.invalid": "Ce projet est indisponible ou invalide.",

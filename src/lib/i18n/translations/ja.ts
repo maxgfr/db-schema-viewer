@@ -10,6 +10,8 @@ export const ja: Record<string, string> = {
   "project.retry": "再試行",
   "project.confirmDiscardUnsaved": "このプロジェクトを保存できませんでした。保存されていない変更を破棄して閉じますか？",
   "project.sourceDropped": "ブラウザのストレージがいっぱいです。プロジェクトはソースコードなしで保存されました。",
+  "project.savedAsCopy": "このプロジェクトは別のタブでも変更されました。このタブの内容は別のプロジェクト「{name}」として保存されました。",
+  "project.newerVersion": "このプロジェクトは別のタブで変更されました。最新版を表示しています。",
   "project.file": "プロジェクトファイル",
   "project.fileDescription": "スキーマ、ソース、メモ、表示設定を再インポート可能なファイルに保存します。APIキー、会話、ダンプデータは含まれません。",
   "project.invalid": "このプロジェクトは利用できないか無効です。",

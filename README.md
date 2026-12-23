@@ -104,6 +104,7 @@ Weighted pattern matching detects the database type from SQL syntax:
 
 - **Recent projects** on the home page, ordered by last modification, with open/delete actions.
 - **Autosave** includes the schema, original source, notes and view. The toolbar shows saving, saved or an error with a retry action. Storage failure keeps the open project in memory.
+- **The same project in two tabs** never loses work: a tab that only moved the view takes over the changes of the other one, and a tab with changes of its own goes on as a numbered copy.
 - **Project files**: Export → Project file downloads `.dbschema.json`. Import it with Auto-Detect to restore the workspace. Credentials, conversations and dump rows are excluded.
 - **Navigation**: search table/field names, filter by namespace, isolate a selected table and its direct neighbours, fit results, or show all. Exports contain the complete schema even when the canvas is filtered.
 - **Background imports**: schema parsing, dump parsing and fake-data generation run in workers. Closing a schema import cancels it; newer requests supersede older ones.

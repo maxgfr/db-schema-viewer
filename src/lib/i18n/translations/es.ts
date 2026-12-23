@@ -10,6 +10,8 @@ export const es: Record<string, string> = {
   "project.retry": "Reintentar",
   "project.confirmDiscardUnsaved": "No se pudo guardar este proyecto. ¿Salir y perder los cambios no guardados?",
   "project.sourceDropped": "El almacenamiento del navegador está lleno: el proyecto se guardó sin su código fuente.",
+  "project.savedAsCopy": "Este proyecto también se modificó en otra pestaña. Tu versión es ahora un proyecto aparte: «{name}».",
+  "project.newerVersion": "Este proyecto se modificó en otra pestaña. Se muestra la última versión.",
   "project.file": "Archivo de proyecto",
   "project.fileDescription": "Guarda el esquema, código fuente, notas y vista en un archivo importable. No incluye claves API, conversaciones ni datos de volcados.",
   "project.invalid": "Este proyecto no está disponible o no es válido.",
