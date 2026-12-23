@@ -7,6 +7,16 @@ const IDENT = String.raw`(?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|'[^']+'|\w+)`;
 // Dotted, optionally quoted, qualified name such as `my-project.ds.t` or warehouse.public.events.
 const QUALIFIED = String.raw`${IDENT}(?:\s*\.\s*${IDENT})*`;
 
+const DROP_TABLES = new RegExp(
+  String.raw`^DROP\s+(?:TEMPORARY\s+|EXTERNAL\s+|MATERIALIZED\s+)?(?:TABLE|VIEW)\s+(?:IF\s+EXISTS\s+)?(${QUALIFIED}(?:\s*,\s*${QUALIFIED})*)`,
+  "i",
+);
+
+/** The tables and views that a DROP takes away; undefined for another statement. */
+export function droppedTables(stmt: string): { name: string; schema?: string }[] | undefined {
+  return stmt.match(DROP_TABLES)?.[1]!.match(new RegExp(QUALIFIED, "g"))!.map(splitQualifiedName);
+}
+
 export function parseWithRegex(sql: string, _dbType: DatabaseType): ParseResult {
   const tables: ParsedTable[] = [];
   const relationships: ParsedRelationship[] = [];

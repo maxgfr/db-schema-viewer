@@ -224,6 +224,76 @@ ALTER TABLE ONLY public.posts
     expect(unread).toEqual(["ALTER TABLE users DROP COLUMN old"]);
   });
 
+  const indexesOf = (diagram: ReturnType<typeof read>["diagram"], table = 0) =>
+    diagram.tables[table]!.indexes.map(({ name, columns, unique }) => [name, columns.join(), unique]);
+
+  it.each(["postgresql", "mysql", "sqlite"] as const)("applies a dropped table and the created indexes (%s)", (type) => {
+    const { diagram, names, unread } = read(`
+      DROP TABLE IF EXISTS t;
+      DROP INDEX IF EXISTS gone;
+      CREATE TABLE t (a INT, b INT, c INT);
+      CREATE TABLE old (id INT PRIMARY KEY);
+      CREATE TABLE child (id INT, old_id INT REFERENCES old(id), CONSTRAINT fk FOREIGN KEY (id) REFERENCES old(id));
+      CREATE UNIQUE INDEX uq ON t(a,b);
+      CREATE UNIQUE INDEX IF NOT EXISTS one ON t (c);
+      CREATE INDEX plain ON t (b DESC, a);
+      DROP TABLE old;
+      DROP TABLE IF EXISTS never;
+    `, type);
+    expect(names).toEqual(["t", "child"]);
+    expect(diagram.relationships).toEqual([]);
+    expect(diagram.tables[1]!.fields.map((field) => field.isForeignKey)).toEqual([false, false]);
+    expect(indexesOf(diagram)).toEqual([["uq", "a,b", true], ["one", "c", true], ["plain", "b,a", false]]);
+    expect(diagram.tables[0]!.fields.map((field) => field.unique)).toEqual([false, false, true]);
+    expect(unread).toEqual([]);
+  });
+
+  it("keeps a table of the same name in another schema", () => {
+    const { diagram, unread } = read("CREATE TABLE a.t (id INT); CREATE TABLE b.t (id INT); DROP TABLE a.t CASCADE;", "postgresql");
+    expect(diagram.tables.map((table) => table.schema)).toEqual(["b"]);
+    expect(unread).toEqual([]);
+  });
+
+  it("reads the indexes that MySQL declares in a table or adds to it", () => {
+    const { diagram, unread } = read(`
+      CREATE TABLE t (a INT, b INT, c INT, d VARCHAR(255), PRIMARY KEY (a), UNIQUE KEY uq (a, b), KEY ix (b), FULLTEXT KEY ft (d));
+      ALTER TABLE t ADD KEY added (c), ADD UNIQUE KEY one (c), DROP INDEX ix;
+      ALTER TABLE t MODIFY a INT NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
+      CREATE INDEX prefix ON t (d(10));
+      DROP INDEX added ON t;
+    `, "mysql");
+    expect(indexesOf(diagram)).toEqual([["uq", "a,b", true], ["one", "c", true], ["prefix", "d", false]]);
+    expect(unread).toEqual([]);
+  });
+
+  it("applies a column that starts or stops accepting nulls", () => {
+    const { diagram, unread } = read(`
+      CREATE TABLE t (a INT, b INT NOT NULL);
+      ALTER TABLE t ALTER COLUMN a SET NOT NULL;
+      ALTER TABLE t ALTER COLUMN b DROP NOT NULL;
+    `, "postgresql");
+    expect(diagram.tables[0]!.fields.map((field) => field.nullable)).toEqual([false, true]);
+    expect(unread).toEqual([]);
+  });
+
+  it.each([
+    ["postgresql", "CREATE INDEX i ON t (lower(a))"],
+    ["postgresql", "CREATE UNIQUE INDEX i ON t (a) WHERE b > 1"],
+    ["postgresql", "CREATE INDEX i ON t (missing)"],
+    ["postgresql", "CREATE INDEX i ON elsewhere (a)"],
+    ["postgresql", "ALTER TABLE t DROP CONSTRAINT t_a_key"],
+    ["postgresql", "ALTER TABLE t DROP CONSTRAINT IF EXISTS t_a_key"],
+    ["mysql", "CREATE UNIQUE INDEX i ON t (a(10))"],
+    ["mysql", "ALTER TABLE t DROP PRIMARY KEY"],
+    ["mysql", "ALTER TABLE t DROP FOREIGN KEY fk"],
+    ["mysql", "ALTER TABLE t DROP b"],
+    ["bigquery", "DROP TABLE t"],
+    ["snowflake", "DROP TABLE IF EXISTS db.public.T"],
+    ["snowflake", "CREATE INDEX i ON t (a)"],
+  ] as const)("are reported when the diagram cannot show them (%s: %s)", (type, statement) => {
+    expect(read(`DROP TABLE IF EXISTS t; CREATE TABLE t (a VARCHAR(20), b INT); ${statement};`, type).unread).toEqual([statement]);
+  });
+
   it("keeps both tables when a semicolon is missing", () => {
     const { names, unread } = read("CREATE TABLE a (id INT, x INT)\nCREATE TABLE b (id INT);", "postgresql");
     expect(names).toEqual(["a", "b"]);

@@ -6,7 +6,7 @@ const exprParser = new Parser();
 import type { DatabaseType } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedIndex, ParsedRelationship, ReferentialActions } from "../../parsing/types";
 import { referentialActions } from "../../parsing/referential-actions";
-import { parseWithRegex } from "./regex-dialect";
+import { droppedTables, parseWithRegex } from "./regex-dialect";
 
 
 /** Statements node-sql-parser can't handle and that carry no table structure. */
@@ -23,13 +23,19 @@ const NO_STRUCTURE = new RegExp([
   String.raw`^(?:SET|USE|PRAGMA|SELECT|WITH|VALUES|INSERT|REPLACE|UPDATE|DELETE|MERGE|TRUNCATE|DROP|COPY|CALL|DO|EXEC|EXECUTE)\b`,
   String.raw`^(?:BEGIN|START|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|END|IF|DECLARE|RETURN|DELIMITER|PRINT|GO|LOCK|UNLOCK|GRANT|REVOKE)\b`,
   String.raw`^(?:COMMENT|ANALYZE|VACUUM|OPTIMIZE|REINDEX|CLUSTER|REFRESH|EXPLAIN|SHOW|RESET|DISCARD|LISTEN|NOTIFY|SECURITY|ATTACH|DETACH)\b`,
-  String.raw`^CREATE\s+(?!(?:\w+\s+){0,4}(?:TABLE|VIEW)\b)`,
+  String.raw`^CREATE\s+(?!(?:\w+\s+){0,4}(?:TABLE|VIEW|INDEX)\b)`,
   String.raw`^ALTER\s+(?!TABLE\b)`,
 ].join("|"), "i");
 
 /** Changes that a diagram shows, unlike OWNER TO, ENABLE ROW LEVEL SECURITY, SET DEFAULT, ADD CHECK... */
-const ALTERS_STRUCTURE =
-  /\b(?:ADD\s+(?:COLUMN|PRIMARY|UNIQUE|FOREIGN|CONSTRAINT\s+\S+\s+(?!CHECK\b))|DROP\s+COLUMN|RENAME|CHANGE|MODIFY|TYPE)\b/i;
+const ALTERS_STRUCTURE = new RegExp([
+  String.raw`\bADD\s+(?!(?:CONSTRAINT\s+(?:"[^"]*"|\`[^\`]*\`|\S+)\s+)?CHECK\b|GENERATED\b|PARTITION\b)`,
+  String.raw`\bDROP\s+(?!DEFAULT\b|IDENTITY\b|EXPRESSION\b|CHECK\b|PARTITION\b)`,
+  String.raw`\b(?:RENAME|CHANGE|MODIFY|TYPE|SET\s+NOT\s+NULL)\b`,
+].join("|"), "i");
+
+/** Options of a MySQL table, in the same ALTER TABLE as its columns. */
+const TABLE_OPTIONS = new Set(["auto_increment", "engine"]);
 
 /** A table after the first line: the `;` before it is missing, or it is hidden in something else. */
 const TABLE_INSIDE = /\n\s*(?:CREATE|ALTER)\s+(?:\w+\s+){0,3}TABLE\b/i;
@@ -89,6 +95,11 @@ function preprocessStatement(stmt: string, dbType: DatabaseType): string | null 
   if (dbType === "supabase" && SKIPPED_SUPABASE_STATEMENT.test(stmt)) return null;
 
   let processed = stmt;
+
+  // How an index is built says nothing about it, and the parser does not take all the combinations
+  processed = processed
+    .replace(/^(CREATE\s+(?:UNIQUE\s+)?INDEX\s+)(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?/i, "$1")
+    .replace(/^(DROP\s+INDEX\s+)CONCURRENTLY\s+/i, "$1");
 
   // ClickHouse preprocessing
   if (dbType === "clickhouse") {
@@ -258,6 +269,11 @@ export function parseWithNodeSqlParser(
 
   // Statements are parsed individually for resilience
   for (const stmt of statements) {
+    const dropped = droppedTables(stmt);
+    if (dropped) {
+      for (const { name, schema } of dropped) dropTable(findTable(tables, name, schema), tables, relationships);
+      continue;
+    }
     try {
       const ast = parser.astify(`${stmt};`, {
         database: dialect,
@@ -288,6 +304,10 @@ export function parseWithNodeSqlParser(
           });
         }
 
+        if (node.type === "create" && node.keyword === "index" && !applyCreateIndex(node, tables)) unread.push(stmt);
+
+        if (node.type === "drop" && node.keyword === "index") applyDropIndex(node, tables);
+
         if (node.type === "alter") {
           if (!applyAlterTable(node, dialect, tables, relationships) && describesStructure(stmt)) unread.push(stmt);
         }
@@ -302,13 +322,84 @@ export function parseWithNodeSqlParser(
         relationships.push(...quoted.relationships, ...quoted.tables.flatMap(inlineRelationships));
       } else if (fallbackTable) {
         tables.push(fallbackTable);
-      } else if (describesStructure(stmt)) {
+      } else if (describesStructure(stmt) || (tables.length > 0 && /^DROP\s+INDEX\b/i.test(stmt))) {
         unread.push(stmt);
       }
     }
   }
 
   return { tables, relationships, unread };
+}
+
+/** The table that a statement names. Names are compared as written first, then without their case. */
+function findTable(tables: ParsedTable[], name: string, schema?: string): ParsedTable | undefined {
+  const inSchema = tables.filter((t) => !schema || !t.schema || t.schema.toLowerCase() === schema.toLowerCase());
+  return inSchema.find((t) => t.name === name) ?? inSchema.find((t) => t.name.toLowerCase() === name.toLowerCase());
+}
+
+/** Takes a table away, with the foreign keys from it and to it. */
+function dropTable(table: ParsedTable | undefined, tables: ParsedTable[], relationships: ParsedRelationship[]): void {
+  // A dump starts by dropping the tables that it is about to create
+  if (!table) return;
+  tables.splice(tables.indexOf(table), 1);
+  const names = [table.schema ? `${table.schema}.${table.name}` : table.name];
+  if (!tables.some((t) => t.name === table.name)) names.push(table.name);
+  const kept = relationships.filter((rel) => !names.includes(rel.sourceTable) && !names.includes(rel.targetTable));
+  relationships.splice(0, relationships.length, ...kept);
+  for (const col of tables.flatMap((t) => t.columns)) {
+    if (col.references && names.includes(col.references.table)) col.references = undefined;
+  }
+}
+
+/** Adds an index on columns of the table; false when the table lacks one of them. */
+function addIndex(table: ParsedTable | undefined, name: string | undefined, names: string[], unique: boolean): boolean {
+  if (!table || names.length === 0) return false;
+  const columns = names.map((column) => table.columns.find((c) => c.name === column) ?? table.columns.find((c) => c.name.toLowerCase() === column.toLowerCase()));
+  if (columns.some((column) => !column)) return false;
+  const index: ParsedIndex = {
+    name: name ?? `${unique ? "uq" : "idx"}_${table.name}_${names.join("_")}`,
+    columns: columns.map((column) => column!.name),
+    unique,
+  };
+  if (!table.indexes.some((other) => other.name === index.name)) {
+    table.indexes.push(index);
+    // Together, the columns of a composite index are unique; each of them is not
+    if (unique && columns.length === 1) columns[0]!.unique = true;
+  }
+  return true;
+}
+
+/** False when the table has no such index. */
+function dropIndex(table: ParsedTable, name: string | undefined): boolean {
+  const index = table.indexes.find((other) => other.name.toLowerCase() === name?.toLowerCase());
+  if (!index) return false;
+  table.indexes.splice(table.indexes.indexOf(index), 1);
+  const only = index.unique && index.columns.length === 1 && table.columns.find((c) => c.name === index.columns[0]);
+  if (only && !table.indexes.some((other) => other.unique && other.columns.length === 1 && other.columns[0] === only.name)) only.unique = false;
+  return true;
+}
+
+/** Applies a DROP INDEX; only MySQL names the table. */
+function applyDropIndex(node: any, tables: ParsedTable[]): void {
+  const name = extractRefColumnName(node.name);
+  const on = node.table && findTable(tables, extractTableName(node.table), extractSchema(node.table));
+  for (const table of on ? [on] : tables) dropIndex(table, name);
+}
+
+/** Applies a CREATE INDEX; false for what a list of columns cannot say: an expression, a condition, a full text. */
+function applyCreateIndex(node: any, tables: ParsedTable[]): boolean {
+  const unique = node.index_type === "unique";
+  if ((node.index_type && !unique) || node.where) return false;
+  const names = (node.index_columns ?? []).map((part: any): string | undefined => {
+    if (part.type === "double_quote_string") return part.value;
+    if (part.type !== "function") return extractRefColumnName(part);
+    // MySQL reads the prefix `name(10)` as a call. Unique on 10 characters is not unique on the column.
+    const args = part.args?.value;
+    return !unique && args?.length === 1 && args[0].type === "number" ? part.name?.name?.[0]?.value : undefined;
+  });
+  if (names.some((name: string | undefined) => !name)) return false;
+  const name = typeof node.index === "string" ? node.index : node.index?.name;
+  return addIndex(findTable(tables, extractTableName(node.table), extractSchema(node.table)), name, names, unique);
 }
 
 function parseColumn(def: any, dialect: string): ParsedColumn {
@@ -328,7 +419,7 @@ function parseCreateTable(node: any, dialect: string): ParsedTable | null {
   if (!tableName) return null;
 
   const columns: ParsedColumn[] = [];
-  const indexes: ParsedIndex[] = [];
+  const declaredIndexes: (Omit<ParsedIndex, "name"> & { name?: string })[] = [];
   const primaryKeyColumns: string[] = [];
 
   const definitions = node.create_definitions ?? [];
@@ -351,18 +442,10 @@ function parseCreateTable(node: any, dialect: string): ParsedTable | null {
       primaryKeyColumns.push(...pkCols);
     }
 
-    // Constraint: UNIQUE
-    if (def.resource === "constraint" && def.constraint_type === "unique") {
-      const uqCols = def.definition?.map((d: any) => extractRefColumnName(d) ?? d) ?? [];
-      const idxName = def.constraint ?? def.index ?? `uq_${tableName}_${uqCols.join("_")}`;
-      indexes.push({
-        name: idxName,
-        columns: uqCols,
-        unique: true,
-      });
-      // Together, the columns of a composite constraint are unique; each of them is not
-      const only = uqCols.length === 1 && columns.find((c) => c.name === uqCols[0]);
-      if (only) only.unique = true;
+    // Constraint: UNIQUE, and the indexes that MySQL declares with the columns
+    const unique = def.resource === "constraint" && /^unique\b/i.test(def.constraint_type);
+    if (unique || (def.resource === "index" && /^(?:key|index)$/i.test(def.keyword))) {
+      declaredIndexes.push({ name: def.constraint ?? def.index, columns: def.definition?.map((d: any) => extractRefColumnName(d) ?? d) ?? [], unique });
     }
 
     // Constraint: FOREIGN KEY
@@ -396,13 +479,9 @@ function parseCreateTable(node: any, dialect: string): ParsedTable | null {
     }
   }
 
-  return {
-    name: tableName,
-    schema,
-    columns,
-    indexes,
-    isView: false,
-  };
+  const table: ParsedTable = { name: tableName, schema, columns, indexes: [], isView: false };
+  for (const index of declaredIndexes) addIndex(table, index.name, index.columns, index.unique);
+  return table;
 }
 
 /** Applies an ALTER TABLE to the tables read so far; false when a part of it was not applied. */
@@ -414,7 +493,7 @@ function applyAlterTable(
 ): boolean {
   const tableName = extractTableName(node.table?.[0]);
   const schema = extractSchema(node.table?.[0]);
-  const table = tables.find((t) => t.name === tableName && (!schema || !t.schema || t.schema === schema));
+  const table = findTable(tables, tableName, schema);
   let complete = true;
 
   for (const expr of node.expr ?? []) {
@@ -428,6 +507,11 @@ function applyAlterTable(
       const existing = table.columns.find((c) => c.name === col.name);
       if (existing) Object.assign(existing, { type: col.type, nullable: col.nullable, default: col.default });
       else table.columns.push(col);
+    } else if (expr.resource === "column" && expr.action === "alter" && expr.nullable) {
+      const name = extractColumnName(expr);
+      const col = table?.columns.find((c) => c.name === name);
+      if (col) col.nullable = expr.nullable.action === "drop";
+      else complete = false;
     } else if (expr.resource === "constraint" && expr.action === "add") {
       // create_definitions can be an object (single) or an array
       for (const def of [expr.create_definitions ?? []].flat()) {
@@ -443,18 +527,20 @@ function applyAlterTable(
               relationships.push({ sourceTable: tableName, sourceColumn, targetTable: refTable, targetColumn: refCols[i], ...extractActions(def.reference_definition) });
             } else complete = false;
           });
-        } else if (kind.startsWith("primary key") || kind.startsWith("unique")) {
+        } else if (kind.startsWith("primary key")) {
           const columns = table?.columns.filter((c) => names.includes(c.name)) ?? [];
           if (!names.length || columns.length < names.length) complete = false;
-          if (kind.startsWith("primary key")) {
-            for (const col of columns) { col.primaryKey = true; col.nullable = false; }
-          } else if (table && columns.length) {
-            table.indexes.push({ name: def.constraint ?? `uq_${tableName}_${names.join("_")}`, columns: names, unique: true });
-            if (columns.length === 1) columns[0]!.unique = true;
-          }
+          for (const col of columns) { col.primaryKey = true; col.nullable = false; }
+        } else if (kind.startsWith("unique") && !addIndex(table, def.constraint ?? def.index, names, true)) {
+          complete = false;
         }
       }
-    } else if (expr.resource !== "index") {
+    } else if (expr.resource === "index" && expr.action === "add" && /^(?:key|index)$/i.test(expr.keyword)) {
+      const names: string[] = expr.definition?.map((d: any) => extractRefColumnName(d) ?? d) ?? [];
+      if (!addIndex(table, expr.index, names, false)) complete = false;
+    } else if (expr.resource === "index" && expr.action === "drop") {
+      if (!table || !dropIndex(table, expr.index)) complete = false;
+    } else if (!TABLE_OPTIONS.has(expr.resource)) {
       complete = false;
     }
   }

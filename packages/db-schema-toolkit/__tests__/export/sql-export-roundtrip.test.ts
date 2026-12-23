@@ -125,3 +125,28 @@ describe("unique constraints", () => {
     expect(sql).toContain('("user_id", "team_id")');
   });
 });
+
+describe("indexes in the exported SQL", () => {
+  const diagram = parseSQLWithType(`
+    CREATE TABLE users (id INT PRIMARY KEY, code INT, KEY by_code (code));
+    CREATE UNIQUE INDEX one_code ON users (code);
+    CREATE TABLE cards (id INT PRIMARY KEY, code INT, KEY by_code (code), FOREIGN KEY (code) REFERENCES users (code));
+  `, "mysql");
+
+  it("come before the foreign keys, which can refer to a unique one", () => {
+    const sql = exportDiagramToSQL(diagram, "postgresql");
+    expect(sql).toContain('  "code" INT,');
+    expect(sql.indexOf('CREATE UNIQUE INDEX "one_code"')).toBeGreaterThan(0);
+    expect(sql.indexOf('CREATE UNIQUE INDEX "one_code"')).toBeLessThan(sql.indexOf("FOREIGN KEY"));
+  });
+
+  it("have a name of their own where a schema shares them", () => {
+    const names = (type: "mysql" | "sqlite") => [...exportDiagramToSQL(diagram, type).matchAll(/INDEX .(\w+). ON/g)].map((m) => m[1]);
+    expect(names("sqlite")).toEqual(["by_code", "one_code", "cards_by_code"]);
+    expect(names("mysql")).toEqual(["by_code", "one_code", "by_code"]);
+  });
+
+  it.each(["bigquery", "snowflake"] as const)("are only a comment where they do not exist (%s)", (type) => {
+    expect(exportDiagramToSQL(diagram, type)).not.toMatch(/^CREATE (UNIQUE )?INDEX/m);
+  });
+});

@@ -58,6 +58,9 @@ function quoteIdentifier(name: string, dbType: DatabaseType): string {
   }
 }
 
+/** No CREATE INDEX there, or not on ordinary tables. */
+const WITHOUT_INDEXES: readonly DatabaseType[] = ["bigquery", "snowflake", "clickhouse"];
+
 const POSTGRES_FAMILY: readonly DatabaseType[] = ["postgresql", "supabase", "cockroachdb"];
 
 /** Placeholder enum type emitted by Prisma/Drizzle parsers when values are unknown, e.g. `ENUM(Status)`. */
@@ -195,6 +198,8 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
 
   const fieldDefs: string[] = [];
   const pkFields = table.fields.filter((f) => f.primaryKey);
+  // Exported as an index of its own, with its name
+  const uniqueByIndex = new Set(WITHOUT_INDEXES.includes(targetDb) ? [] : table.indexes.filter((idx) => idx.unique && idx.columns.length === 1).map((idx) => idx.columns[0]));
   let inlinePrimaryKey = false;
 
   for (const field of table.fields) {
@@ -231,7 +236,7 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
 
     parts.push(type);
     if (!field.nullable && !(inlinePrimaryKey && field.primaryKey)) parts.push("NOT NULL");
-    if (field.unique && !field.primaryKey) parts.push("UNIQUE");
+    if (field.unique && !field.primaryKey && !uniqueByIndex.has(field.name)) parts.push("UNIQUE");
     if (defaultClause) parts.push(defaultClause);
     parts.push(...suffixes);
 
@@ -267,14 +272,20 @@ function generateFKs(table: DBTable, diagram: Diagram, targetDb: DatabaseType): 
   });
 }
 
-function generateIndexes(table: DBTable, targetDb: DatabaseType): string[] {
+function generateIndexes(table: DBTable, targetDb: DatabaseType, taken: Set<string>): string[] {
   const statements: string[] = [];
+  const prefix = WITHOUT_INDEXES.includes(targetDb) ? "-- " : "";
   const tableName = qualifiedName(table, targetDb);
   for (const idx of table.indexes) {
     const cols = idx.columns.map((c) => quoteIdentifier(c, targetDb)).join(", ");
     const unique = idx.unique ? "UNIQUE " : "";
-    const idxName = idx.name || `idx_${table.name}_${idx.columns.join("_")}`;
-    statements.push(`CREATE ${unique}INDEX ${quoteIdentifier(idxName, targetDb)} ON ${tableName} (${cols});`);
+    let idxName = idx.name || `idx_${table.name}_${idx.columns.join("_")}`;
+    // MySQL names an index within its table, the others within the schema
+    if (targetDb !== "mysql" && targetDb !== "mariadb") {
+      if (taken.has(idxName)) idxName = `${table.name}_${idxName}`;
+      taken.add(idxName);
+    }
+    statements.push(`${prefix}CREATE ${unique}INDEX ${quoteIdentifier(idxName, targetDb)} ON ${tableName} (${cols});`);
   }
   return statements;
 }
@@ -356,6 +367,19 @@ export function exportDiagramToSQL(diagram: Diagram, targetDb?: DatabaseType): s
     parts.push("");
   }
 
+  // Indexes, before the foreign keys: a key can refer to a unique one
+  const indexStatements: string[] = [];
+  const indexNames = new Set<string>();
+  for (const table of diagram.tables) {
+    if (table.isView) continue;
+    indexStatements.push(...generateIndexes(table, db, indexNames));
+  }
+  if (indexStatements.length > 0) {
+    parts.push("-- Indexes");
+    parts.push(...indexStatements);
+    parts.push("");
+  }
+
   // Foreign keys
   const fkStatements: string[] = [];
   for (const table of diagram.tables) {
@@ -364,18 +388,6 @@ export function exportDiagramToSQL(diagram: Diagram, targetDb?: DatabaseType): s
   }
   if (fkStatements.length > 0) {
     parts.push(...fkStatements);
-    parts.push("");
-  }
-
-  // Indexes
-  const indexStatements: string[] = [];
-  for (const table of diagram.tables) {
-    if (table.isView) continue;
-    indexStatements.push(...generateIndexes(table, db));
-  }
-  if (indexStatements.length > 0) {
-    parts.push("-- Indexes");
-    parts.push(...indexStatements);
     parts.push("");
   }
 

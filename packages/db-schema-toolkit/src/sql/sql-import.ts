@@ -4,7 +4,7 @@ import { buildDiagram } from "../parsing/build-diagram";
 import { detectDatabaseType } from "./detect-db-type";
 import { stripSQLComments } from "../parsing/strip-sql-comments";
 import { describesStructure, parseWithNodeSqlParser, splitSQLStatements } from "./dialects/node-sql-parser-dialect";
-import { parseWithRegex } from "./dialects/regex-dialect";
+import { droppedTables, parseWithRegex } from "./dialects/regex-dialect";
 
 // Re-export shared types so existing consumers keep working
 export type {
@@ -46,9 +46,13 @@ export function parseSQLToDiagram(sql: string, name?: string, onUnread?: OnUnrea
 
 /** The regex reader scans the whole text: ask it again, statement by statement, what it found. */
 function unreadByRegex(sql: string, databaseType: DatabaseType): string[] {
+  const read = new Set<string>();
   return splitSQLStatements(stripSQLComments(sql)).filter((stmt) => {
+    // It reads all the tables, then all the keys: a table dropped after its creation is still there
+    if (droppedTables(stmt)?.some(({ name }) => read.has(name.toLowerCase()))) return true;
     if (!describesStructure(stmt)) return false;
     const { tables, relationships } = parseWithRegex(stmt, databaseType);
+    tables.forEach((table) => read.add(table.name.toLowerCase()));
     return tables.length + relationships.length === 0;
   });
 }
