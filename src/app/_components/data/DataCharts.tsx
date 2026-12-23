@@ -923,11 +923,21 @@ function CorrelationMatrix({
 
 type DateBin = "day" | "week" | "month" | "year";
 
-// In UTC throughout: a date-only value is UTC midnight, so local getters would
-// put 2024-03-01 in February west of UTC
+/** `2024-03-01`, `2024-03` or `2024`, which JavaScript reads as UTC midnight. */
+const DATE_ONLY = /^\d{4}(?:-\d{2}){0,2}$/;
+/** Ends with the zone of its time: Z, UTC, GMT, +02, -0500, +05:30, PST. */
+const WITH_ZONE = /\d:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:[A-Z]{1,4}|[+-]\d{2}(?::?\d{2})?)$/i;
+const TWELVE_HOURS = /\s*[AP]M$/i;
+
+// In UTC throughout, so that a chart does not depend on where it is read. A date
+// without a zone, which JavaScript takes for a local one, keeps the day it is written with.
 export function binDate(dateStr: string, bin: DateBin): string {
-  const d = new Date(dateStr);
+  let d = new Date(dateStr);
   if (isNaN(d.getTime())) return dateStr;
+  const text = dateStr.trim();
+  if (!DATE_ONLY.test(text) && (TWELVE_HOURS.test(text) || !WITH_ZONE.test(text))) {
+    d = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  }
   switch (bin) {
     case "day":
       return d.toISOString().slice(0, 10);
