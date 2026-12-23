@@ -8,6 +8,8 @@ export default defineConfig({
     globals: true,
     environment: "happy-dom",
     setupFiles: "./src/test/setup.ts",
+    // Node 25 and later have a localStorage of their own, undefined without a file, which hides happy-dom's.
+    execArgv: ["--no-experimental-webstorage"],
     exclude: ["**/node_modules/**", "**/.claude/**", "packages/**", "e2e/**"],
     coverage: {
       reporter: ["text", "json", "html"],
