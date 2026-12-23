@@ -75,8 +75,32 @@ model Vote {
     `;
     const diagram = parsePrismaSchema(content);
     const table = diagram.tables[0]!;
-    // @@unique is parsed by the parser as an index when supported
-    expect(table.fields.length).toBeGreaterThanOrEqual(3);
+    expect(table.fields).toHaveLength(3);
+    expect(table.fields.map((f) => f.unique)).toEqual([false, false, false]);
+    expect(table.indexes).toMatchObject([{ name: "uq_vote_userId_postId", columns: ["userId", "postId"], unique: true }]);
+  });
+
+  it("names the indexes and their columns as the database does", () => {
+    const [table] = parsePrismaSchema(`
+model Vote {
+  id     Int @id
+  userId Int @map("user_id")
+  postId Int @map("post_id")
+  code   String
+
+  @@unique([code])
+  @@unique(fields: [userId, postId], name: "pair", map: "votes_pair")
+  @@index([userId, code(sort: Desc)], map: "votes_user")
+  @@index([postId], type: Hash)
+  @@map("votes")
+}`).tables;
+    expect(table!.indexes.map(({ name, columns, unique }) => [name, columns, unique])).toEqual([
+      ["uq_vote_code", ["code"], true],
+      ["votes_pair", ["user_id", "post_id"], true],
+      ["votes_user", ["user_id", "code"], false],
+      ["idx_vote_postId", ["post_id"], false],
+    ]);
+    expect(table!.fields.map((f) => f.unique)).toEqual([false, false, false, true]);
   });
 
   it("handles optional relation fields", () => {

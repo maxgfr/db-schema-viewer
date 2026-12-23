@@ -27,7 +27,7 @@ interface PrismaModel {
   fields: PrismaField[];
   relations: PrismaRelation[];
   compositeId?: string[];
-  indexes?: string[][];
+  indexes: { fields: string[]; unique: boolean; map?: string }[];
 }
 
 interface PrismaEnum {
@@ -133,7 +133,7 @@ function parseModelBody(
   const fields: PrismaField[] = [];
   const relations: PrismaRelation[] = [];
   let compositeId: string[] | undefined;
-  const indexes: string[][] = [];
+  const indexes: PrismaModel["indexes"] = [];
   let dbName: string | undefined;
 
   const lines = body.split("\n").map((l) => l.replace(/\/\/.*$/, "").trim());
@@ -148,10 +148,14 @@ function parseModelBody(
       continue;
     }
 
-    // @@index([field1, field2]), @@index([field1], map: "name")
-    const indexMatch = line.match(/@@index\s*\(\s*\[([^\]]+)\]\s*(?:,[^)]*)?\)/);
+    // @@index([field1, field2]), @@unique([field1, field2(sort: Desc)], map: "name")
+    const indexMatch = line.match(/@@(index|unique)\s*\(\s*(?:fields\s*:\s*)?\[([^\]]+)\](.*)\)/);
     if (indexMatch) {
-      indexes.push(indexMatch[1]!.split(",").map((s) => s.trim()));
+      const names = indexMatch[2]!.replace(/\([^)]*\)/g, "").split(",").map((s) => s.trim());
+      const unique = indexMatch[1] === "unique";
+      indexes.push({ fields: names, unique, map: indexMatch[3]!.match(/\bmap\s*:\s*"([^"]+)"/)?.[1] });
+      const only = unique && names.length === 1 && fields.find((f) => f.name === names[0]);
+      if (only) only.isUnique = true;
       continue;
     }
 
@@ -234,10 +238,10 @@ function modelFieldsToColumns(model: PrismaModel): ParsedColumn[] {
 }
 
 function modelIndexes(model: PrismaModel): ParsedIndex[] {
-  return (model.indexes || []).map((cols) => ({
-    name: `idx_${model.name.toLowerCase()}_${cols.join("_")}`,
-    columns: cols,
-    unique: false,
+  return model.indexes.map(({ fields, unique, map }) => ({
+    name: map ?? `${unique ? "uq" : "idx"}_${model.name.toLowerCase()}_${fields.join("_")}`,
+    columns: fields.map((name) => model.fields.find((f) => f.name === name)?.map ?? name),
+    unique,
   }));
 }
 
