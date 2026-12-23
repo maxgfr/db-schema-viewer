@@ -1,5 +1,5 @@
 import type { Diagram } from "../domain";
-import { isGeneratedMarker } from "./column-utils";
+import { isGeneratedMarker, statedActions } from "./column-utils";
 
 /**
  * Export a Diagram to DBML (Database Markup Language) format.
@@ -82,8 +82,9 @@ export function exportDiagramToDBML(diagram: Diagram): string {
         symbol = ">";
     }
 
+    const actions = statedActions(srcField).map(({ event, action }) => `${event === "onDelete" ? "delete" : "update"}: ${action.toLowerCase()}`);
     lines.push(
-      `Ref: ${srcTable.name}.${srcField.name} ${symbol} ${tgtTable.name}.${tgtField.name}`,
+      `Ref: ${srcTable.name}.${srcField.name} ${symbol} ${tgtTable.name}.${tgtField.name}${actions.length > 0 ? ` [${actions.join(", ")}]` : ""}`,
     );
   }
 

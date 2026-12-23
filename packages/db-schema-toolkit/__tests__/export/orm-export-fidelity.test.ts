@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { exportDiagramToPrisma } from "../../src/export/prisma-export";
+import { exportDiagramToDBML } from "../../src/export/dbml-export";
+import { parseDBMLSchema } from "../../src/dbml/dbml-parser";
 import { exportDiagramToDrizzle } from "../../src/export/drizzle-export";
 import { parseDrizzleSchema } from "../../src/drizzle/drizzle-parser";
 import { parsePrismaSchema } from "../../src/prisma/prisma-parser";
@@ -98,5 +100,15 @@ describe("what a SQL schema states, in Drizzle", () => {
     // One unique column is unique once
     expect(drizzle).toContain('code: text("code"),');
     expect(indexesOf(parseDrizzleSchema(drizzle))).toEqual(["customerid,total", "unique code", "unique customerid,couponid"]);
+  });
+});
+
+describe("a schema exported to DBML", () => {
+  it("keeps the actions of the foreign keys, and reads them back", () => {
+    const dbml = exportDiagramToDBML(parse(SHOP));
+    expect(dbml).toContain("Ref: orders.customer_id > customers.id [delete: cascade, update: no action]");
+    expect(dbml).toContain("Ref: orders.coupon_id > coupons.id [delete: set null]");
+    const references = parseDBMLSchema(dbml).tables.flatMap((t) => t.fields.flatMap((f) => f.references ?? []));
+    expect(references.map(({ onDelete, onUpdate }) => [onDelete, onUpdate])).toEqual([["CASCADE", "NO ACTION"], ["SET NULL", undefined]]);
   });
 });
