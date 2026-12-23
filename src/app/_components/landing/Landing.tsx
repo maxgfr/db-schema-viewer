@@ -14,7 +14,6 @@ import {
   Sun,
   Moon,
   Star,
-  Github,
   Code,
   Layers,
   Braces,
@@ -34,6 +33,7 @@ import type { Theme, ThemeMode } from "@/hooks/use-theme";
 import { SchemaUpload } from "../schema/SchemaUpload";
 import { useTranslation } from "@/lib/i18n/context";
 import { LanguageToggle } from "../I18nWrapper";
+import { GithubIcon } from "../shared/GithubIcon";
 
 interface LandingProps {
   /** Returns false when the project could not be opened (the caller reports why). */
@@ -353,7 +353,7 @@ export function Landing({ onProjectOpened, theme, themeMode, onToggleTheme }: La
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
               >
-                <Github className="h-4 w-4" />
+                <GithubIcon className="h-4 w-4" />
                 {t("landing.github")}
               </a>
               <a

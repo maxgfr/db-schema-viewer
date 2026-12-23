@@ -20,7 +20,6 @@ import {
   Moon,
   Monitor,
   GitCompareArrows,
-  Github,
   FileCode,
   StickyNote,
   Palette,
@@ -53,6 +52,7 @@ function countRenderableRelationships(diagram: Diagram): number {
 import { shuffleLayout } from "db-schema-toolkit";
 import { useTranslation } from "@/lib/i18n/context";
 import { LanguageToggle } from "../I18nWrapper";
+import { GithubIcon } from "../shared/GithubIcon";
 
 const UNDO_TOAST = "editor-undo";
 
@@ -400,7 +400,7 @@ export function EditorLayout({ project, onProjectChange, onProjectOpened, saveSt
             title={t("editor.githubRepo")}
             aria-label={t("editor.githubRepo")}
           >
-            <Github className="h-4 w-4" />
+            <GithubIcon className="h-4 w-4" />
           </a>
         </div>
       </div>
