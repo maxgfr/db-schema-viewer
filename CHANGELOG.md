@@ -1,3 +1,12 @@
+## [3.2.6](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.5...v3.2.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* export the value lists of a pg_dump to the other databases ([8aeafde](https://github.com/maxgfr/db-schema-viewer/commit/8aeafde926ec7928db7382cfff6ac3284410756b))
+* keep a foreign key on several columns in one piece ([4335656](https://github.com/maxgfr/db-schema-viewer/commit/4335656501017cf4bf80e9236f6ddc4edb5d19de))
+* name the relation of a table with itself in Prisma ([51ba304](https://github.com/maxgfr/db-schema-viewer/commit/51ba304eee6a76885adc90ca7908cb087a01224e))
+
 ## [3.2.5](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.4...v3.2.5) (2026-12-24)
 
 
