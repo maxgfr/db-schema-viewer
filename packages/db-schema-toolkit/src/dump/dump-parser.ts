@@ -410,6 +410,10 @@ export function parseSQLDump(sql: string): ParsedDumpTable[] {
     }
   }
 
+  for (const { columns, rows } of tables.values()) {
+    for (const row of rows) for (const column of columns) row[column] ??= null;
+  }
+
   // The schema is said only when it tells two tables apart
   const all = Array.from(tables.values());
   const uses = new Map<string, number>();
@@ -505,9 +509,10 @@ function parseInsert(
     refuseEnd(lexer);
   }
 
-  if (table.columns.length === 0) {
-    table.columns = knownColumns.length > 0 ? [...knownColumns] : generatedColumns(widestRow);
-  }
+  // An INSERT can name other columns than those before it
+  const columns = knownColumns.length > 0 ? knownColumns : generatedColumns(widestRow);
+  const added = columns.filter((column) => !table.columns.includes(column));
+  if (added.length > 0) table.columns = [...table.columns, ...added];
 
   skipStatement(lexer);
 }

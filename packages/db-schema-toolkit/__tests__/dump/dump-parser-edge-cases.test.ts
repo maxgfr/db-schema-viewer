@@ -120,4 +120,8 @@ describe("parseSQLDump keeps all that a dump has", () => {
       { name: "v1.log", columns: ["col_1"], rows: [{ col_1: 8 }] },
     ]);
   });
+  it("shows a column that only a later INSERT names", () => {
+    const [table] = parseSQLDump("INSERT INTO t (a) VALUES (1); INSERT INTO t (a, b) VALUES (2, 'x');");
+    expect(table).toEqual({ name: "t", columns: ["a", "b"], rows: [{ a: 1, b: null }, { a: 2, b: "x" }] });
+  });
 });
