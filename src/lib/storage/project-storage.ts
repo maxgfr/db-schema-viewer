@@ -364,10 +364,15 @@ function numbered(project: Project): Project {
   return { ...project, diagram: { ...project.diagram, name: `${name} (${Number(number ?? 1) + 1})` } };
 }
 
-/** An incoming project never silently overwrites a different local project with the same id. */
+/**
+ * An incoming project never silently overwrites a different local project with the same id, nor the
+ * source of the same one: a project file leaves the data rows out of it.
+ */
 export async function withoutIdConflict(incoming: Project): Promise<Project> {
   const stored = await loadProject(incoming.diagram.id);
-  return stored && !sameContent(stored, incoming) ? fork(incoming) : incoming;
+  if (!stored) return incoming;
+  if (!sameContent(stored, incoming)) return fork(incoming);
+  return { ...incoming, diagram: { ...incoming.diagram, sourceContent: stored.diagram.sourceContent ?? incoming.diagram.sourceContent } };
 }
 
 /**

@@ -5,7 +5,7 @@ import {
   saveDiagram, loadDiagram, listDiagrams, deleteDiagram, saveProject, loadProject, withoutIdConflict,
   resolveSharedProject, resetProjectStorageForTests, stashUnsavedProject,
 } from "@/lib/storage/project-storage";
-import { createProject } from "@/lib/project/project";
+import { createProject, parseProject, serializeProject } from "@/lib/project/project";
 import { loadChallengeHistory, saveChallengeEntry } from "@/lib/storage/challenge-history";
 import type { Diagram } from "db-schema-toolkit";
 
@@ -252,6 +252,14 @@ describe("id conflicts", () => {
   it("keeps the id of an import identical to the local project", async () => {
     const incoming = createProject({ ...stored.diagram });
     expect((await withoutIdConflict(incoming)).diagram.id).toBe("test-1");
+  });
+
+  it("keeps the local source when its own project file, which has no rows, is imported", async () => {
+    const source = "CREATE TABLE users (id int);\nINSERT INTO users VALUES (1);";
+    await saveProject(createProject({ ...stored.diagram, sourceContent: source }));
+    const file = parseProject(serializeProject((await loadProject("test-1"))!));
+    expect(file.diagram.sourceContent).not.toContain("INSERT");
+    expect((await withoutIdConflict(file)).diagram.sourceContent).toBe(source);
   });
 
   it("forks an import whose id exists locally with different content", async () => {
