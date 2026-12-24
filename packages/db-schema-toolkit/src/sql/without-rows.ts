@@ -24,7 +24,7 @@ export function withoutDataRows(source: string): string {
   const code = stripSQLComments(uncopied);
   const spans = splitSQLSpans(code);
   // Prisma, Drizzle, DBML...: no dump.
-  if (!spans.some(([start, end]) => /^(?:CREATE|ALTER|INSERT|REPLACE)\b/i.test(code.slice(start, end).trim()))) return source;
+  if (uncopied === source && !spans.some(([start, end]) => /^(?:CREATE|ALTER|INSERT|REPLACE)\b/i.test(code.slice(start, end).trim()))) return source;
 
   let removed = uncopied !== source;
   const parts = spans.map(([start, end]) => {

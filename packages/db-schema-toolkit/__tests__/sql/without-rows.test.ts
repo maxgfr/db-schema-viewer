@@ -28,6 +28,7 @@ describe("withoutDataRows", () => {
     ["statements without semicolons", "CREATE TABLE [t] ([a] TEXT)\nGO\nINSERT [dbo].[t] ([a]) VALUES (N'secret')\nINSERT [dbo].[t] ([a]) VALUES (N'secret 2')\nGO"],
     ["a string that ends with a backslash", "CREATE TABLE t (a TEXT DEFAULT 'C:\\');\nINSERT INTO t VALUES ('one;secret');\nINSERT INTO t VALUES ('secret');"],
     ["a string never closed", "CREATE TABLE t (a TEXT);\nINSERT INTO t VALUES ('secret"],
+    ["a COPY in a file that starts with a psql command", "\\connect demo\nCREATE TABLE t(id text);\nCOPY t(id) FROM stdin;\nsecret\n\\.\n"],
     ["a dump of rows only", "INSERT INTO t VALUES ('secret');"],
   ])("does not let a row through with %s", (_name, source) => {
     expect(withoutDataRows(source)).not.toMatch(/secret/);
