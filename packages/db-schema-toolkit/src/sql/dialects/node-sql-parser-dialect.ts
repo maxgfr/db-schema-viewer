@@ -9,7 +9,7 @@ import { readEnumTypes } from "../../parsing/enum-types";
 import { foreignKeyPairs } from "../../parsing/foreign-key";
 import { referentialActions } from "../../parsing/referential-actions";
 import { addIndex } from "../add-index";
-import { droppedTables, parseWithRegex, qualified, takeChecks } from "./regex-dialect";
+import { droppedTables, numberedColumn, parseWithRegex, qualified, takeChecks } from "./regex-dialect";
 
 
 /** Statements node-sql-parser can't handle and that carry no table structure. */
@@ -292,6 +292,12 @@ export function parseWithNodeSqlParser(
     const dropped = droppedTables(stmt);
     if (dropped) {
       for (const { name, schema } of dropped) dropTable(findTable(tables, name, schema), tables, relationships);
+      continue;
+    }
+    const numbered = numberedColumn(stmt);
+    const column = numbered && findColumn(findTable(tables, numbered.name, numbered.schema)?.columns ?? [], numbered.column);
+    if (column) {
+      column.default = numbered.default;
       continue;
     }
     const { sql: rest, checks, table: checked } = takeChecks(stmt);

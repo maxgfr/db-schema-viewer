@@ -22,6 +22,18 @@ export function droppedTables(stmt: string): { name: string; schema?: string }[]
   return stmt.match(DROP_TABLES)?.[1]!.match(new RegExp(QUALIFIED, "g"))!.map(splitQualifiedName);
 }
 
+const NUMBERS_COLUMN = new RegExp(
+  String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(${QUALIFIED})\s+ALTER\s+(?:COLUMN\s+)?(${IDENT})\s+` +
+    String.raw`(?:SET\s+DEFAULT\s+(nextval\s*\([^;]*\))|ADD\s+GENERATED\s+(?:ALWAYS|BY\s+DEFAULT)\s+AS\s+IDENTITY\b[^;]*)\s*$`,
+  "i",
+);
+
+/** How pg_dump numbers a column, after its CREATE TABLE: a sequence as default, or an identity. */
+export function numberedColumn(stmt: string): { name: string; schema?: string; column: string; default: string } | undefined {
+  const match = NUMBERS_COLUMN.exec(stmt);
+  return match ? { ...splitQualifiedName(match[1]!), column: unquote(match[2]!), default: match[3] ?? "autoincrement()" } : undefined;
+}
+
 /** As a foreign key names a table: another schema can have one of the same name. */
 export function qualified({ name, schema }: { name: string; schema?: string }): string {
   return schema ? `${schema}.${name}` : name;
