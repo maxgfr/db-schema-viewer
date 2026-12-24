@@ -600,3 +600,20 @@ export const posts = createTable('posts', (d) => ({
     expect(links).toEqual(["author_id->user_id", "editor_id->user_id"]);
   });
 });
+
+it("keeps a Drizzle foreign key to a table of another file, and to the table itself", () => {
+  const diagram = parseDrizzleSchema(`
+    import { users } from "./users";
+    export const posts = pgTable("posts", {
+      id: integer("id").primaryKey(),
+      author: integer("author_id"),
+      parent: integer("parent_id"),
+    }, (table) => [
+      foreignKey({ columns: [table.author], foreignColumns: [users.id] }).onDelete("cascade"),
+      foreignKey({ columns: [table.parent], foreignColumns: [table.id] }),
+    ]);`);
+  const [, author, parent] = diagram.tables[0]!.fields;
+  expect(author!.references).toMatchObject({ table: "users", field: "id", onDelete: "CASCADE" });
+  expect(parent!.references).toMatchObject({ table: "posts", field: "id" });
+  expect(diagram.relationships.map((r) => r.sourceFieldId)).toEqual([parent!.id]);
+});

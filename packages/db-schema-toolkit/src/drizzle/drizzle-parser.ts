@@ -14,7 +14,7 @@ interface DrizzleTable {
   columns: ParsedColumn[];
   indexes: { name: string; columns: string[]; unique: boolean }[];
   /** Those declared after the columns, by the names of the variables and of their properties. */
-  foreignKeys: (ReferentialActions & { sourceColumns: string[]; targetVar: string; targetColumns: string[] })[];
+  foreignKeys: (ReferentialActions & { sourceColumns: string[]; /** Absent for the table itself. */ targetVar?: string; targetColumns: string[] })[];
 }
 
 interface ColumnRef extends ReferentialActions {
@@ -73,8 +73,11 @@ export function parseDrizzleSchema(content: string, name?: string): Diagram {
   // Foreign keys declared after the columns
   for (const table of tables) {
     for (const { sourceColumns, targetVar, targetColumns, ...actions } of table.foreignKeys) {
-      const target = tables.find((t) => t.variableName === targetVar) ?? table;
-      relationships.push(...foreignKeyPairs({ sourceTable: table.tableName, sourceColumns, targetTable: target.tableName, targetColumns, ...actions }));
+      const target = targetVar === undefined ? table : tables.find((t) => t.variableName === targetVar);
+      // Declared in another file: the column still says what it refers to
+      const column = !target && sourceColumns.length === 1 ? table.columns.find((c) => c.name === sourceColumns[0]) : undefined;
+      if (column) column.references = { table: targetVar!, column: targetColumns[0]!, ...actions };
+      relationships.push(...foreignKeyPairs({ sourceTable: table.tableName, sourceColumns, targetTable: target?.tableName ?? targetVar!, targetColumns, ...actions }));
     }
   }
 
@@ -324,11 +327,12 @@ function extractTableConstraints(
     const listed = (key: string) => [...(new RegExp(String.raw`\b${key}\s*:\s*\[([^\]]*)\]`).exec(args)?.[1] ?? "").matchAll(/(\w+)\.(\w+)/g)];
     const target = listed("foreignColumns");
     if (target.length === 0) continue;
+    const source = listed("columns");
     const { calls } = parseCallChain(constraintBlock, closeIdx + 1);
     const stated = (name: string) => calls.find((c) => c.name === name)?.args;
     foreignKeys.push({
-      sourceColumns: listed("columns").map((m) => m[2]!),
-      targetVar: target[0]![1]!,
+      sourceColumns: source.map((m) => m[2]!),
+      targetVar: target[0]![1] === source[0]?.[1] ? undefined : target[0]![1],
       targetColumns: target.map((m) => m[2]!),
       ...referentialActions(stated("onDelete"), stated("onUpdate")),
     });
