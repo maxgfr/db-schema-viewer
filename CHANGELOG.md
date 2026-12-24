@@ -1,3 +1,10 @@
+## [3.2.7](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.6...v3.2.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* **toolkit:** read keys on several columns from ORM code and respect them in fake data ([5f65fc8](https://github.com/maxgfr/db-schema-viewer/commit/5f65fc840f06b22de09300386c185b78b2745d83))
+
 ## [3.2.6](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.5...v3.2.6) (2026-12-24)
 
 
