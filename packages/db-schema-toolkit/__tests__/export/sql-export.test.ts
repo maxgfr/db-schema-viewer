@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { exportDiagramToSQL } from "../../src/sql-export";
 import { DatabaseType, type Diagram } from "../../src/domain";
+import { parseSQLWithType } from "../../src/sql";
 
 const testDiagram: Diagram = {
   id: "d1",
@@ -212,5 +213,31 @@ describe("exportDiagramToSQL", () => {
     const sql = exportDiagramToSQL(diagram);
     expect(sql).toContain("CREATE OR REPLACE VIEW");
     expect(sql).toContain("active_users");
+  });
+});
+
+describe("SQLite has no schemas", () => {
+  const parse = (sql: string) => parseSQLWithType(sql, "postgresql");
+
+  it("creates the tables by their name alone", () => {
+    const sql = exportDiagramToSQL(parse(`
+      CREATE TABLE public.users (id int PRIMARY KEY, email text);
+      CREATE TABLE public.posts (id int PRIMARY KEY, user_id int REFERENCES public.users (id));
+      CREATE INDEX posts_user ON public.posts (user_id);
+    `), "sqlite");
+    expect(sql).toContain('CREATE TABLE "users" (');
+    expect(sql).toContain('REFERENCES "users" ("id")');
+    expect(sql).toContain('ON "posts" ("user_id")');
+    expect(sql).not.toContain('"public"');
+  });
+
+  it("tells apart two tables of the same name", () => {
+    const sql = exportDiagramToSQL(parse(`
+      CREATE TABLE auth.users (id int PRIMARY KEY);
+      CREATE TABLE public.users (id int PRIMARY KEY REFERENCES auth.users (id));
+    `), "sqlite");
+    expect(sql).toContain('CREATE TABLE "auth_users" (');
+    expect(sql).toContain('CREATE TABLE "public_users" (');
+    expect(sql).toContain('REFERENCES "auth_users" ("id")');
   });
 });
