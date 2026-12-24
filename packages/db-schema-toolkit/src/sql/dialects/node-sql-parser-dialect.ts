@@ -9,7 +9,7 @@ import { readEnumTypes } from "../../parsing/enum-types";
 import { foreignKeyPairs } from "../../parsing/foreign-key";
 import { referentialActions } from "../../parsing/referential-actions";
 import { addIndex } from "../add-index";
-import { droppedTables, parseWithRegex, takeChecks } from "./regex-dialect";
+import { droppedTables, parseWithRegex, qualified, takeChecks } from "./regex-dialect";
 
 
 /** Statements node-sql-parser can't handle and that carry no table structure. */
@@ -164,9 +164,7 @@ function extractSchema(tableObj: any): string | undefined {
 
 /** `schema.table` when the reference names a schema, so the FK can target it explicitly. */
 function extractReferencedTable(tableObj: any): string {
-  const table = extractTableName(tableObj);
-  const schema = extractSchema(tableObj);
-  return schema ? `${schema}.${table}` : table;
+  return qualified({ name: extractTableName(tableObj), schema: extractSchema(tableObj) });
 }
 
 function extractColumnName(colDef: any): string {
@@ -269,7 +267,7 @@ function extractInlineFK(colDef: any): ParsedColumn["references"] {
 
 function inlineRelationships(table: ParsedTable): ParsedRelationship[] {
   return table.columns.flatMap((col) => col.references ? [{
-    sourceTable: table.name,
+    sourceTable: qualified(table),
     sourceColumn: col.name,
     targetTable: col.references.table,
     targetColumn: col.references.column,
@@ -366,7 +364,7 @@ function dropTable(table: ParsedTable | undefined, tables: ParsedTable[], relati
   // A dump starts by dropping the tables that it is about to create
   if (!table) return;
   tables.splice(tables.indexOf(table), 1);
-  const names = [table.schema ? `${table.schema}.${table.name}` : table.name];
+  const names = [qualified(table)];
   if (!tables.some((t) => t.name === table.name)) names.push(table.name);
   const kept = relationships.filter((rel) => !names.includes(rel.sourceTable) && !names.includes(rel.targetTable));
   relationships.splice(0, relationships.length, ...kept);
@@ -484,7 +482,7 @@ function parseCreateTable(node: any, dialect: string, relationships: ParsedRelat
 
       if (fkCols.length > 1 && refTable) {
         relationships.push(...foreignKeyPairs({
-          sourceTable: tableName, sourceColumns: fkCols, targetTable: refTable, targetColumns: refCols, ...extractActions(def.reference_definition),
+          sourceTable: qualified({ name: tableName, schema }), sourceColumns: fkCols, targetTable: refTable, targetColumns: refCols, ...extractActions(def.reference_definition),
         }));
       } else if (fkCols.length > 0 && refTable && refCols.length > 0) {
         const col = columns.find((c) => c.name === fkCols[0]);
@@ -546,7 +544,7 @@ function applyAlterTable(
           ) ?? [];
           if (refTable) {
             relationships.push(...foreignKeyPairs({
-              sourceTable: tableName, sourceColumns: names, targetTable: refTable, targetColumns: refCols, ...extractActions(def.reference_definition),
+              sourceTable: qualified({ name: tableName, schema }), sourceColumns: names, targetTable: refTable, targetColumns: refCols, ...extractActions(def.reference_definition),
             }));
           }
           if (names.length > 0 && (!refTable || refCols.length < names.length)) complete = false;

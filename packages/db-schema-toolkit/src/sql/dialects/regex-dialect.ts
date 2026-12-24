@@ -22,6 +22,11 @@ export function droppedTables(stmt: string): { name: string; schema?: string }[]
   return stmt.match(DROP_TABLES)?.[1]!.match(new RegExp(QUALIFIED, "g"))!.map(splitQualifiedName);
 }
 
+/** As a foreign key names a table: another schema can have one of the same name. */
+export function qualified({ name, schema }: { name: string; schema?: string }): string {
+  return schema ? `${schema}.${name}` : name;
+}
+
 export function parseWithRegex(sql: string, _dbType: DatabaseType): ParseResult {
   const tables: ParsedTable[] = [];
   const relationships: ParsedRelationship[] = [];
@@ -43,7 +48,7 @@ export function parseWithRegex(sql: string, _dbType: DatabaseType): ParseResult 
     createTableRegex.lastIndex = closeIndex + 1;
 
     const columns = parseColumns(body);
-    const tableRels = parseInlineFK(body, tableName);
+    const tableRels = parseInlineFK(body, qualified({ name: tableName, schema }));
     relationships.push(...tableRels);
 
     const table: ParsedTable = { name: tableName, schema, columns, indexes: [], checks, isView: false };
@@ -76,9 +81,9 @@ export function parseWithRegex(sql: string, _dbType: DatabaseType): ParseResult 
 
   while ((match = alterFKRegex.exec(sql)) !== null) {
     relationships.push(...foreignKeyPairs({
-      sourceTable: splitQualifiedName(match[1]!).name,
+      sourceTable: qualified(splitQualifiedName(match[1]!)),
       sourceColumns: columnList(match[2]!),
-      targetTable: splitQualifiedName(match[3]!).name,
+      targetTable: qualified(splitQualifiedName(match[3]!)),
       targetColumns: columnList(match[4]!),
       ...sqlActions(sql.slice(alterFKRegex.lastIndex)),
     }));
@@ -344,7 +349,7 @@ function parseColumns(body: string): ParsedColumn[] {
     const ref = modifiers.match(INLINE_REFERENCES);
     if (ref) {
       column.references = {
-        table: splitQualifiedName(ref[1]!).name,
+        table: qualified(splitQualifiedName(ref[1]!)),
         column: unquote(ref[2]!),
         ...sqlActions(modifiers.slice(ref.index! + ref[0].length)),
       };
@@ -395,7 +400,7 @@ function parseInlineFK(body: string, tableName: string): ParsedRelationship[] {
     relationships.push(...foreignKeyPairs({
       sourceTable: tableName,
       sourceColumns: columnList(match[1]!),
-      targetTable: splitQualifiedName(match[2]!).name,
+      targetTable: qualified(splitQualifiedName(match[2]!)),
       targetColumns: columnList(match[3]!),
       ...sqlActions(body.slice(fkRegex.lastIndex)),
     }));

@@ -282,3 +282,35 @@ describe("keys written after the columns, in a table that the parser cannot read
     expect(table.fields.find((f) => f.name === "body")!.unique).toBe(false);
   });
 });
+
+describe("tables of the same name in two schemas", () => {
+  function keys(diagram: Diagram): string[] {
+    const named = (id: string) => diagram.tables.find((t) => t.id === id)!;
+    return diagram.relationships.map((r) => {
+      const [source, target] = [named(r.sourceTableId), named(r.targetTableId)];
+      return `${source.schema}.${source.name}.${source.fields.find((f) => f.id === r.sourceFieldId)!.name} -> ${target.schema}.${target.name}`;
+    });
+  }
+
+  it("keeps a foreign key added after the tables on the table that has it", () => {
+    const diagram = parseSQLWithType(`
+      CREATE TABLE auth.users (id uuid NOT NULL);
+      CREATE TABLE auth.sessions (id uuid NOT NULL, user_id uuid NOT NULL);
+      CREATE TABLE public.users (id uuid NOT NULL);
+      CREATE TABLE public.sessions (id uuid NOT NULL, user_id uuid NOT NULL);
+      ALTER TABLE ONLY auth.sessions ADD CONSTRAINT a FOREIGN KEY (user_id) REFERENCES auth.users(id);
+      ALTER TABLE ONLY public.sessions ADD CONSTRAINT b FOREIGN KEY (user_id) REFERENCES public.users(id);
+    `, "postgresql");
+    expect(keys(diagram)).toEqual(["auth.sessions.user_id -> auth.users", "public.sessions.user_id -> public.users"]);
+  });
+
+  it.each(["postgresql", "snowflake"] as const)("keeps a foreign key written in the table on that table (%s)", (type) => {
+    const diagram = parseSQLWithType(`
+      CREATE TABLE auth.users (a int, b int, PRIMARY KEY (a, b));
+      CREATE TABLE auth.sessions (x int, y int, FOREIGN KEY (x, y) REFERENCES auth.users (a, b));
+      CREATE TABLE public.users (a int, b int, PRIMARY KEY (a, b));
+      CREATE TABLE public.sessions (x int, y int);
+    `, type);
+    expect(keys(diagram)).toEqual(["auth.sessions.x -> auth.users", "auth.sessions.y -> auth.users"]);
+  });
+});
