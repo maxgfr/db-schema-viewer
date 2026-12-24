@@ -1,6 +1,6 @@
 import type { Diagram, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
-import { arrayDefault, arrayDimensions, baseType, castText, columnIndexes, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, typeArguments } from "./column-utils";
+import { arrayDefault, arrayDimensions, baseType, columnIndexes, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, readDefault, typeArguments } from "./column-utils";
 import { foreignKeysOf, type ForeignKeyPairs } from "./foreign-keys";
 
 /**
@@ -179,6 +179,7 @@ function buildFieldAttributes(field: DBField, compositePrimaryKey: boolean, uniq
     attrs.push("@id");
   }
 
+  const value = readDefault(field);
   if (isAutoIncrement(field)) {
     attrs.push("@default(autoincrement())");
   } else if (isGeneratedMarker(field.default)) {
@@ -186,19 +187,22 @@ function buildFieldAttributes(field: DBField, compositePrimaryKey: boolean, uniq
   } else if (isList(field.type, provider)) {
     const value = arrayDefault(field);
     if (value) attrs.push(isEmptyArray(value) ? "@default([])" : `@default(dbgenerated(${JSON.stringify(value)}))`);
-  } else if (field.default !== undefined && field.default !== "") {
-    const defVal = String(field.default);
+  } else if (value) {
+    // MySQL's ON UPDATE has no attribute in Prisma
+    const defVal = "sql" in value ? value.sql.replace(/\s+ON\s+UPDATE\s.*$/i, "") : value.text;
     if (defVal.toLowerCase() === "uuid()" || defVal.toLowerCase() === "gen_random_uuid()") {
       attrs.push("@default(uuid())");
     } else if (defVal.toLowerCase() === "now()" || defVal.toLowerCase() === "current_timestamp") {
       attrs.push("@default(now())");
     } else if (defVal === "true" || defVal === "false") {
       attrs.push(`@default(${defVal})`);
-    } else if (!isNaN(Number(defVal))) {
+    } else if (!isNaN(Number(defVal)) && mapSqlTypeToPrisma(field.type) !== "String") {
+      attrs.push(`@default(${defVal})`);
+    } else if (/^(?:cuid|ulid|nanoid|uuid)\(\d*\)$/.test(defVal)) {
       attrs.push(`@default(${defVal})`);
     } else {
-      const text = castText(defVal);
-      attrs.push(`@default(${text === undefined ? `"${defVal}"` : JSON.stringify(text)})`);
+      const text = JSON.stringify(defVal);
+      attrs.push(`@default(${"sql" in value ? `dbgenerated(${text})` : text})`);
     }
   }
 

@@ -1,6 +1,6 @@
 import type { Diagram, DBTable, DBField, DatabaseType } from "../domain";
 import { enumOfType, withoutCast } from "../parsing/enum-types";
-import { arrayDefault, arrayDimensions, baseType, elementType, enumValues, isGeneratedMarker, isIntegerType, isUnsigned, statedActions } from "../export/column-utils";
+import { arrayDefault, arrayDimensions, baseType, elementType, enumValues, isGeneratedMarker, isIntegerType, isNumericOrBoolean, isUnsigned, SQL_VALUE, statedActions } from "../export/column-utils";
 import { foreignKeysOf, type ForeignKeyPairs } from "../export/foreign-keys";
 import { checkExpression } from "./checks";
 
@@ -125,21 +125,6 @@ const CHECKED_ENUMS: readonly DatabaseType[] = [...POSTGRES_FAMILY, "sqlite"];
 
 /** Placeholder enum type emitted by Prisma/Drizzle parsers when values are unknown, e.g. `ENUM(Status)`. */
 const VALUELESS_ENUM = /^ENUM\((\w+)\)$/i;
-
-/** Numbers and booleans: a default that is not recognised below is an expression, not a text. */
-function isNumericOrBoolean(type: string): boolean {
-  return /^(?:u?int(?:eger)?\d*|(?:tiny|small|medium|big)int|(?:small|big)?serial|decimal|numeric|number|float\d*|double|real|money|bit|bool(?:ean)?)\b/i.test(type.trim());
-}
-
-/** A default already written as SQL: quoted, a number, a keyword, a call, a cast. */
-const SQL_VALUE = new RegExp([
-  String.raw`^(?:null|true|false|current_\w+|localtime|localtimestamp)\b(?!\s+(?!on\b))`,
-  String.raw`^(?:[enxb]|date|time|timestamp|interval)?\s*'(?:[^']|'')*'`,
-  String.raw`^[\w.]+\(`,
-  String.raw`^\(`,
-  String.raw`^\S+::\w`,
-  String.raw`^array\s*\[`,
-].join("|"), "i");
 
 /** What PostgreSQL alone reads in a default, casts and functions, as SQLite and MySQL write it, or left out. */
 function portableDefault(value: string | undefined, targetDb: DatabaseType): string | undefined {

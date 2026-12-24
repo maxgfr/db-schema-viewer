@@ -1,7 +1,7 @@
 import type { Diagram, DBTable, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
 import { foreignKeysOf } from "./foreign-keys";
-import { arrayDefault, arrayDimensions, baseType, castText, columnIndexes, enumValues, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, statedActions, typeArguments } from "./column-utils";
+import { arrayDefault, arrayDimensions, baseType, columnIndexes, enumValues, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, readDefault, statedActions, typeArguments } from "./column-utils";
 
 type DrizzleDialect = "pg" | "mysql" | "sqlite";
 
@@ -303,13 +303,14 @@ function buildColumnBuilder(
   }
 
   // Handle defaults
-  if (isGeneratedMarker(field.default)) {
+  const value = readDefault(field);
+  if (numbered || isGeneratedMarker(field.default)) {
     if (builder === "timestamp") chains.push(".defaultNow()");
   } else if (dimensions > 0) {
     const value = arrayDefault(field);
     if (value) chains.push(isEmptyArray(value) ? ".default([])" : `.default(sql\`${value}\`)`);
-  } else if (field.default !== undefined && field.default !== "") {
-    const defVal = String(field.default);
+  } else if (value) {
+    const defVal = "sql" in value ? value.sql : value.text;
     if (defVal.toLowerCase() === "now()" || defVal.toLowerCase() === "current_timestamp") {
       // MySQL's datetime has no defaultNow()
       chains.push(builder === "datetime" ? ".default(sql`CURRENT_TIMESTAMP`)" : ".defaultNow()");
@@ -317,12 +318,14 @@ function buildColumnBuilder(
       chains.push(`.default(${defVal})`);
     } else if (!isNaN(Number(defVal))) {
       // Drizzle reads and writes an exact number as a text
-      chains.push(builder === "decimal" ? `.default("${defVal}")` : `.default(${defVal})`);
+      chains.push(/^(?:decimal|text|varchar|char)$/.test(builder) ? `.default("${defVal}")` : `.default(${defVal})`);
     } else if (defVal.toLowerCase() === "uuid()" || defVal.toLowerCase() === "gen_random_uuid()") {
       chains.push(`.default(sql\`gen_random_uuid()\`)`);
-    } else {
-      const text = castText(defVal);
-      chains.push(`.default(${text === undefined ? `"${defVal}"` : JSON.stringify(text)})`);
+    } else if ("text" in value) {
+      chains.push(`.default(${JSON.stringify(defVal)})`);
+    } else if (!/^(?:cuid|ulid|nanoid)\(\d*\)$/i.test(defVal)) {
+      // Prisma makes those itself: no database has the function
+      chains.push(`.default(sql\`${defVal.replace(/[\\`]|\$\{/g, "\\$&")}\`)`);
     }
   }
 

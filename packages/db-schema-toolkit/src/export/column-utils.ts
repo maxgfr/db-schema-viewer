@@ -42,7 +42,7 @@ export function enumValues(sqlType: string): string[] | undefined {
 export function isAutoIncrement(field: DBField): boolean {
   const base = baseType(field.type);
   if (/^(?:SMALL|BIG)?SERIAL$/.test(base) || base.includes("AUTO_INCREMENT")) return true;
-  return isGeneratedMarker(field.default) && isIntegerType(field.type);
+  return (isGeneratedMarker(field.default) || /^nextval\(/i.test(field.default ?? "")) && isIntegerType(field.type);
 }
 
 export function isIntegerType(sqlType: string): boolean {
@@ -57,6 +57,40 @@ export function arrayDefault(field: DBField): string | undefined {
 /** The text of a default written with its type, as pg_dump writes all of them: `'it''s new'::text` gives `it's new`. */
 export function castText(sqlDefault: string): string | undefined {
   return /^'((?:[^']|'')*)'\s*::/.exec(sqlDefault)?.[1]!.replace(/''/g, "'");
+}
+
+/** Numbers and booleans: a default that is not recognised below is an expression, not a text. */
+export function isNumericOrBoolean(type: string): boolean {
+  return /^(?:u?int(?:eger)?\d*|(?:tiny|small|medium|big)int|(?:small|big)?serial|decimal|numeric|number|float\d*|double|real|money|bit|bool(?:ean)?)\b/i.test(type.trim());
+}
+
+/** A default already written as SQL: quoted, a number, a keyword, a call, a cast. */
+export const SQL_VALUE = new RegExp([
+  String.raw`^(?:null|true|false|current_\w+|localtime|localtimestamp)\b(?!\s+(?!on\b))`,
+  String.raw`^(?:[enxb]|date|time|timestamp|interval)?\s*'(?:[^']|'')*'`,
+  String.raw`^[\w.]+\(`,
+  String.raw`^\(`,
+  String.raw`^\S+::\w`,
+  String.raw`^array\s*\[`,
+].join("|"), "i");
+
+/** The text that Prisma writes between double quotes. */
+function unquoted(value: string): string | undefined {
+  return /^"((?:[^"\\]|\\.)*)"$/s.exec(value)?.[1]!.replace(/\\(.)/gs, (_, char: string) => char === "n" ? "\n" : char === "t" ? "\t" : char);
+}
+
+/** What a default is, for the formats that do not write it as SQL; undefined when it says nothing. */
+export function readDefault(field: DBField): { text: string } | { sql: string } | undefined {
+  const value = field.default?.trim();
+  // The parsers drop the quotes of a text: 'NULL' would come here too
+  if (!value || /^null$/i.test(value)) return undefined;
+  const cast = castText(value);
+  if (cast !== undefined) return { text: cast };
+  const generated = unquoted(/^dbgenerated\((.*)\)$/s.exec(value)?.[1] ?? "");
+  if (generated !== undefined) return { sql: generated };
+  if (SQL_VALUE.test(value) || isNumericOrBoolean(field.type)) return { sql: value };
+  // Prisma keeps its own quotes; SQL sources keep '' for a quote
+  return { text: unquoted(value) ?? field.default!.replace(/''/g, "'") };
 }
 
 export function isEmptyArray(sqlDefault: string): boolean {
