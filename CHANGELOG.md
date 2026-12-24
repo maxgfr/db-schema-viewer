@@ -1,3 +1,10 @@
+## [3.3.1](https://github.com/maxgfr/db-schema-viewer/compare/v3.3.0...v3.3.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **sql:** read a primary key as NOT NULL ([006d522](https://github.com/maxgfr/db-schema-viewer/commit/006d52249d47627c9ddd73f6d333dd9cd32fbce3))
+
 # [3.3.0](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.9...v3.3.0) (2026-12-24)
 
 
