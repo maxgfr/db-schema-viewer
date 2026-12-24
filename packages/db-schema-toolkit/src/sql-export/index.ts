@@ -7,6 +7,7 @@ import { checkExpression } from "./checks";
 const TYPE_MAP: Record<string, Partial<Record<DatabaseType, string>>> = {
   serial: { mysql: "INT AUTO_INCREMENT", sqlite: "INTEGER", bigquery: "INT64" },
   bigserial: { mysql: "BIGINT AUTO_INCREMENT", sqlite: "INTEGER", bigquery: "INT64" },
+  smallserial: { mysql: "SMALLINT AUTO_INCREMENT", sqlite: "INTEGER", bigquery: "INT64" },
   boolean: { mysql: "TINYINT(1)", bigquery: "BOOL" },
   jsonb: { mysql: "JSON", sqlite: "TEXT", bigquery: "STRING" },
   json: { sqlite: "TEXT", bigquery: "STRING" },
@@ -302,10 +303,11 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
     parts.push(`  ${quoteIdentifier(field.name, targetDb)}`);
 
     const generated = isGeneratedMarker(field.default);
-    const autoIncrement = generated && isIntegerType(field.type);
+    const sequence = /^nextval\(/i.test(field.default?.trim() ?? "");
+    const autoIncrement = (generated || sequence) && isIntegerType(field.type);
     let type = columnType(field, targetDb);
     const suffixes: string[] = [];
-    const value = generated ? undefined : defaultValue(field, targetDb);
+    const value = generated || autoIncrement ? undefined : defaultValue(field, targetDb);
     let defaultClause = value === undefined ? "" : `DEFAULT ${value}`;
 
     if (autoIncrement) {
@@ -313,7 +315,8 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
       if (POSTGRES_FAMILY.includes(targetDb)) {
         type = base === "BIGINT" || base === "INT8" ? "BIGSERIAL" : base === "SMALLINT" || base === "INT2" ? "SMALLSERIAL" : "SERIAL";
       } else if (targetDb === "mysql" || targetDb === "mariadb") {
-        suffixes.push("AUTO_INCREMENT");
+        // Refused on a column that is no key, which PostgreSQL allows
+        if (generated || pkFields[0] === field) suffixes.push("AUTO_INCREMENT");
       } else if (targetDb === "sqlite") {
         if (field.primaryKey && pkFields.length === 1) {
           type = "INTEGER PRIMARY KEY AUTOINCREMENT";
