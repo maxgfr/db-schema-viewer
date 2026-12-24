@@ -25,22 +25,32 @@ const allTranslations: Record<Locale, Record<string, string>> = { en, fr, de, it
 
 let globalLocale: Locale = "en";
 
-/** The language picked on this device, else English: the browser's own is not followed. */
-function storedLocale(): Locale {
+function isLocale(value: string | null): value is Locale {
+  return value !== null && Object.hasOwn(allTranslations, value);
+}
+
+/** `?lang=fr` in the address, as the French page links here: the language of this visit, never saved. */
+function askedLang(): Locale | null {
+  const asked = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("lang");
+  return isLocale(asked) ? asked : null;
+}
+
+/** Takes `?lang=` out of the address: a language picked here wins over it, after a reload too. */
+function forgetAskedLang(): void {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("lang")) return;
+  url.searchParams.delete("lang");
+  history.replaceState(history.state, "", url);
+}
+
+/** The language the address asks for, else the one picked on this device, else English: the browser's own is not followed. */
+function startLocale(): Locale {
   if (typeof window === "undefined") return "en";
+  const asked = askedLang();
+  if (asked) return asked;
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (
-      stored === "en" ||
-      stored === "fr" ||
-      stored === "de" ||
-      stored === "it" ||
-      stored === "es" ||
-      stored === "zh" ||
-      stored === "ja" ||
-      stored === "ru"
-    )
-      return stored;
+    if (isLocale(stored)) return stored;
   } catch {}
   return "en";
 }
@@ -90,7 +100,7 @@ export function useTranslation() {
 }
 
 // Read once at module level to avoid flash of wrong language
-const initialLocale: Locale = typeof window !== "undefined" ? storedLocale() : "en";
+const initialLocale: Locale = typeof window !== "undefined" ? startLocale() : "en";
 globalLocale = initialLocale;
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -101,6 +111,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [locale]);
 
   const setLocale = useCallback((newLocale: Locale) => {
+    forgetAskedLang();
     setLocaleState(newLocale);
     setGlobalLocale(newLocale);
     try {
