@@ -14,7 +14,7 @@ export interface ForeignKeyPairs {
 }
 
 /** The relationships of a diagram, with the pairs of columns of one foreign key together. */
-export function foreignKeysOf(diagram: Diagram): ForeignKeyPairs[] {
+export function foreignKeysOf(diagram: Pick<Diagram, "tables" | "relationships">): ForeignKeyPairs[] {
   const tables = new Map(diagram.tables.map((table) => [table.id, table]));
   const groups = new Map<string, ForeignKeyPairs>();
   const keys: ForeignKeyPairs[] = [];

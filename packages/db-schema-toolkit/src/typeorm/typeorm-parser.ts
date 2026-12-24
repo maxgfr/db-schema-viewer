@@ -1,11 +1,22 @@
 import type { Diagram, Cardinality } from "../domain";
-import type { ParsedColumn, ParsedRelationship } from "../parsing/types";
+import type { ParsedColumn, ParsedIndex } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
+import {
+  type Entity,
+  type EntityColumn,
+  type EntityForeignKey,
+  type EntityProperty,
+  type JoinColumn,
+  entityRelationships,
+  entityTables,
+  findColumn,
+  findEntity,
+  joinPairs,
+  resolveEntityColumns,
+} from "../parsing/entity-columns";
 import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 import { resolveClassInheritance } from "../parsing/inline-helpers";
-
-type EntityColumn = ParsedColumn & { cardinality?: Cardinality };
 
 /** Owner side of a @ManyToMany with @JoinTable: the join table TypeORM creates. */
 interface JoinTableSpec {
@@ -14,12 +25,11 @@ interface JoinTableSpec {
   options: string;
 }
 
-interface TypeORMEntity {
-  className: string;
-  tableName: string;
-  columns: EntityColumn[];
-  indexes: { name: string; columns: string[]; unique: boolean }[];
+interface TypeORMEntity extends Entity {
+  indexes: ParsedIndex[];
   joinTables: JoinTableSpec[];
+  /** The arguments of each `@ForeignKey` on the class. */
+  declaredKeys: string[];
 }
 
 /**
@@ -29,67 +39,13 @@ interface TypeORMEntity {
 export function parseTypeORMSchema(content: string, name?: string): Diagram {
   const entities = extractEntities(content);
 
-  // Build className → tableName map for resolving FK references
-  const classToTable = new Map<string, string>();
+  resolveEntityColumns(entities, (property, referenced) => camelCase(`${property}_${referenced.property ?? referenced.name}`));
   for (const entity of entities) {
-    classToTable.set(entity.className, entity.tableName);
+    entity.foreignKeys.push(...entity.declaredKeys.flatMap((args) => declaredForeignKey(args, entity, entities)));
   }
+  entities.push(...buildJoinTables(entities));
 
-  entities.push(...buildJoinTables(entities, classToTable));
-
-  // Convert to shared types, resolving class names to table names
-  const parsedTables = entities.map((entity) => ({
-    name: entity.tableName,
-    columns: entity.columns.map((col) => {
-      const resolved = col.references
-        ? {
-            ...col.references,
-            table: classToTable.get(col.references.table) || col.references.table,
-          }
-        : undefined;
-      return {
-        name: col.name,
-        type: col.type,
-        primaryKey: col.primaryKey,
-        unique: col.unique,
-        nullable: col.nullable,
-        default: col.default,
-        comment: col.comment,
-        references: resolved,
-      };
-    }),
-    indexes: entity.indexes,
-    isView: false,
-  }));
-
-  // Build explicit relationships from FK columns (TypeORM resolves to PK)
-  const relationships: ParsedRelationship[] = [];
-  for (const entity of entities) {
-    for (const col of entity.columns) {
-      if (!col.references) continue;
-
-      const resolvedTargetTable =
-        classToTable.get(col.references.table) || col.references.table;
-
-      // TypeORM FK → target PK. Find the target entity's PK field name.
-      const targetEntity = entities.find(
-        (e) =>
-          e.className === col.references!.table ||
-          e.tableName === resolvedTargetTable,
-      );
-      const targetPKName = targetEntity?.columns.find((c) => c.primaryKey)?.name;
-
-      relationships.push({
-        sourceTable: entity.tableName,
-        sourceColumn: col.name,
-        targetTable: resolvedTargetTable,
-        targetColumn: targetPKName || col.references.column,
-        cardinality: col.cardinality,
-      });
-    }
-  }
-
-  return buildDiagram(parsedTables, relationships, "postgresql", name ?? "TypeORM Schema");
+  return buildDiagram(entityTables(entities), entityRelationships(entities), "postgresql", name ?? "TypeORM Schema");
 }
 
 // ── Entity extraction ──────────────────────────────────────────────
@@ -141,14 +97,23 @@ function extractEntities(content: string): TypeORMEntity[] {
       }
     }
 
-    const { columns, joinTables } = parseEntityColumns(body);
+    const { properties, joinTables } = parseEntityColumns(body);
     const indexes = parseEntityIndexes(
       content,
       match.index,
       match.index + match[0].length,
     );
 
-    entities.push({ className, tableName, columns, indexes, joinTables });
+    entities.push({
+      className,
+      tableName,
+      properties,
+      columns: [],
+      foreignKeys: [],
+      indexes,
+      joinTables,
+      declaredKeys: classForeignKeys(content, match.index, match.index + match[0].length),
+    });
   }
 
   return entities;
@@ -157,11 +122,9 @@ function extractEntities(content: string): TypeORMEntity[] {
 
 // ── Column parsing ─────────────────────────────────────────────────
 
-function parseEntityColumns(body: string): { columns: EntityColumn[]; joinTables: JoinTableSpec[] } {
-  const columns: EntityColumn[] = [];
+function parseEntityColumns(body: string): { properties: EntityProperty[]; joinTables: JoinTableSpec[] } {
+  const properties: EntityProperty[] = [];
   const joinTables: JoinTableSpec[] = [];
-  // A @ManyToOne join column often repeats as a plain @Column: merge them by name.
-  const byName = new Map<string, { column: EntityColumn; explicit: boolean }>();
 
   const propertyRegex =
     /((?:@\w+(?:\s*\([^()]*(?:\([^()]*\)[^()]*)*\))\s*)+)\s*(\w+)\s*(?:!|(?:\?))?\s*:\s*([^;\n]+);?/g;
@@ -193,7 +156,7 @@ function parseEntityColumns(body: string): { columns: EntityColumn[]; joinTables
 
     const isPrimaryGenerated = /@PrimaryGeneratedColumn\s*\(/.test(decorators);
     const isPrimaryColumn = /@PrimaryColumn\s*\(/.test(decorators);
-    const isPK = isPrimaryGenerated || isPrimaryColumn;
+    const isPK = isPrimaryGenerated || isPrimaryColumn || /\bprimary\s*:\s*true/.test(decorators);
 
     const isCreateDate = /@CreateDateColumn\s*\(/.test(decorators);
     const isUpdateDate = /@UpdateDateColumn\s*\(/.test(decorators);
@@ -291,6 +254,7 @@ function parseEntityColumns(body: string): { columns: EntityColumn[]; joinTables
     // Handle ManyToOne / OneToOne FK columns
     let references: ParsedColumn["references"] | undefined;
     let cardinality: Cardinality | undefined;
+    let relation: EntityProperty["relation"];
 
     if (isManyToOne || (isOneToOne && hasJoinColumn)) {
       cardinality = isManyToOne ? "one-to-many" : "one-to-one";
@@ -298,62 +262,46 @@ function parseEntityColumns(body: string): { columns: EntityColumn[]; joinTables
       const relMatch = decorators.match(
         /@(?:ManyToOne|OneToOne)\s*\(\s*\(\)\s*=>\s*(\w+)/,
       );
+      const joins = joinColumns(decoratorArgs(decorators, "JoinColumn"));
       if (relMatch) {
-        references = {
-          table: relMatch[1]!,
-          column: "id", // Convention: FK references 'id' by default
-          ...optionActions(decoratorArgs(decorators, isManyToOne ? "ManyToOne" : "OneToOne")),
-        };
+        const options = decoratorArgs(decorators, isManyToOne ? "ManyToOne" : "OneToOne");
+        const actions = optionActions(options);
+        // Convention: FK references 'id' by default
+        references = { table: relMatch[1]!, column: "id", ...actions };
+        relation = { targetClass: relMatch[1]!, joins, nullable: !/\bnullable\s*:\s*false/.test(options ?? ""), ...actions };
       }
-
-      const joinColMatch = decorators.match(
-        /@JoinColumn\s*\(\s*\{([^}]*)\}\s*\)/,
-      );
-      if (joinColMatch) {
-        const jcNameMatch = joinColMatch[1]!.match(
-          /name\s*:\s*["'`](\w+)["'`]/,
-        );
-        if (jcNameMatch) {
-          columnName = jcNameMatch[1]!;
-        }
-      }
+      columnName = joins[0]?.name ?? columnName;
 
       if (!isColumn) {
         colType = "INTEGER";
       }
     }
 
-    const column: EntityColumn = {
-      name: columnName,
-      type: colType,
-      primaryKey: isPK,
-      unique: unique || isPK,
-      nullable: isPK ? false : nullable,
-      default: defaultValue,
-      references,
-      cardinality,
-    };
-    const explicit = isColumn || isPK || isDateColumn;
-    const existing = byName.get(columnName);
-    if (!existing) {
-      byName.set(columnName, { column, explicit });
-      columns.push(column);
-      continue;
-    }
-    // The explicit @Column carries type and nullability; the relation carries the FK.
-    const primary = existing.explicit || !explicit ? existing.column : column;
-    const secondary = primary === column ? existing.column : column;
-    Object.assign(existing.column, {
-      ...primary,
-      primaryKey: primary.primaryKey || secondary.primaryKey,
-      unique: primary.unique || secondary.unique,
-      references: primary.references ?? secondary.references,
-      cardinality: primary.cardinality ?? secondary.cardinality,
+    properties.push({
+      column: {
+        property: fieldName,
+        name: columnName,
+        type: colType,
+        primaryKey: isPK,
+        unique,
+        nullable: isPK ? false : nullable,
+        default: defaultValue,
+        references,
+        cardinality,
+      },
+      explicit: isColumn || isPrimaryGenerated || isPrimaryColumn || isDateColumn,
+      relation,
     });
-    existing.explicit = existing.explicit || explicit;
   }
 
-  return { columns, joinTables };
+  return { properties, joinTables };
+}
+
+/** What `@JoinColumn` is given: the options of one column, or a list of them. */
+function joinColumns(options: string | undefined): JoinColumn[] {
+  const stated = (block: string, option: string) => new RegExp(`\\b${option}\\s*:\\s*["'\`](\\w+)["'\`]`).exec(block)?.[1];
+  return [...(options ?? "").matchAll(/\{([^}]*)\}/g)].map(([block]) =>
+    ({ name: stated(block, "name"), referenced: stated(block, "referencedColumnName") }));
 }
 
 /** Raw arguments of the first `@Name(...)` in a decorator list. */
@@ -377,49 +325,83 @@ function camelCase(value: string): string {
   return value.replace(/_([a-z0-9])/gi, (_, c: string) => c.toUpperCase());
 }
 
-function joinColumnOption(options: string, key: "joinColumn" | "inverseJoinColumn", option: string): string | undefined {
-  const block = new RegExp(`\\b${key}\\s*:\\s*\\{([^}]*)\\}`).exec(options)?.[1];
-  return block ? new RegExp(`\\b${option}\\s*:\\s*["'\`](\\w+)["'\`]`).exec(block)?.[1] : undefined;
-}
+/** `joinColumn: { ... }` or `joinColumns: [{ ... }, { ... }]`, and the same for the inverse side. */
+const JOIN_TABLE_COLUMNS = String.raw`s?\s*:\s*(\{[^}]*\}|\[[^\]]*\])`;
 
-function buildJoinTables(entities: TypeORMEntity[], classToTable: Map<string, string>): TypeORMEntity[] {
-  const byClass = new Map(entities.map((e) => [e.className, e]));
+function buildJoinTables(entities: TypeORMEntity[]): TypeORMEntity[] {
   const joins: TypeORMEntity[] = [];
 
   for (const owner of entities) {
     for (const spec of owner.joinTables) {
-      const target = byClass.get(spec.targetClass);
-      const targetTable = classToTable.get(spec.targetClass) ?? spec.targetClass;
+      const target = findEntity(entities, spec.targetClass);
+      const targetTable = target?.tableName ?? spec.targetClass;
       const tableName = /\bname\s*:\s*["'`](\w+)["'`]/.exec(
-        spec.options.replace(/\b(?:joinColumn|inverseJoinColumn)\s*:\s*\{[^}]*\}/g, ""),
+        spec.options.replace(new RegExp(String.raw`\b(?:joinColumn|inverseJoinColumn)${JOIN_TABLE_COLUMNS}`, "g"), ""),
       )?.[1] ?? `${owner.tableName}_${spec.propertyName}_${targetTable}`;
 
-      const side = (entity: TypeORMEntity | undefined, table: string, key: "joinColumn" | "inverseJoinColumn"): EntityColumn => {
-        const referenced = joinColumnOption(spec.options, key, "referencedColumnName")
-          ?? entity?.columns.find((c) => c.primaryKey)?.name
-          ?? "id";
-        const type = entity?.columns.find((c) => c.name === referenced)?.type ?? "INTEGER";
-        return {
-          name: joinColumnOption(spec.options, key, "name") ?? camelCase(`${table}_${referenced}`),
-          type,
-          primaryKey: true,
-          unique: false,
-          nullable: false,
-          references: { table, column: referenced },
-          cardinality: "one-to-many",
-        };
+      const columns: EntityColumn[] = [];
+      const foreignKeys: EntityForeignKey[] = [];
+      const addSide = (entity: TypeORMEntity | undefined, table: string, key: "joinColumn" | "inverseJoinColumn") => {
+        const stated = joinColumns(new RegExp(`\\b${key}${JOIN_TABLE_COLUMNS}`).exec(spec.options)?.[1]);
+        const pairs = joinPairs(stated, entity?.columns).map(({ name, referenced, referencedName }) => {
+          const column = referenced?.name ?? referencedName ?? "id";
+          return { name: name ?? camelCase(`${table}_${column}`), type: referenced?.type ?? "INTEGER", column };
+        });
+        if (pairs.length === 0) pairs.push({ name: camelCase(`${table}_id`), type: "INTEGER", column: "id" });
+        for (const { name, type, column } of pairs) {
+          columns.push({
+            name,
+            type,
+            primaryKey: true,
+            unique: false,
+            nullable: false,
+            references: pairs.length === 1 ? { table, column } : undefined,
+            cardinality: "one-to-many",
+          });
+        }
+        if (pairs.length > 1) {
+          foreignKeys.push({
+            sourceColumns: pairs.map((pair) => pair.name),
+            targetClass: table,
+            targetColumns: pairs.map((pair) => pair.column),
+            cardinality: "one-to-many",
+          });
+        }
       };
+      addSide(owner, owner.tableName, "joinColumn");
+      addSide(target, targetTable, "inverseJoinColumn");
 
-      joins.push({
-        className: tableName,
-        tableName,
-        columns: [side(owner, owner.tableName, "joinColumn"), side(target, targetTable, "inverseJoinColumn")],
-        indexes: [],
-        joinTables: [],
-      });
+      joins.push({ className: tableName, tableName, properties: [], columns, foreignKeys, indexes: [], joinTables: [], declaredKeys: [] });
     }
   }
   return joins;
+}
+
+// ── Foreign keys without a relation ────────────────────────────────
+
+const DECORATORS = String.raw`(?:@\w+\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*)+`;
+
+/** The arguments of each `@ForeignKey` before `@Entity`, or between it and `class`. */
+function classForeignKeys(content: string, entityStart: number, entityHeaderEnd: number): string[] {
+  const before = new RegExp(`${DECORATORS}$`).exec(content.slice(Math.max(0, entityStart - 2000), entityStart))?.[0] ?? "";
+  const decorators = before + content.slice(entityStart, entityHeaderEnd);
+  return [...decorators.matchAll(/@ForeignKey\s*\(/g)].map((m) => decoratorArgs(decorators.slice(m.index), "ForeignKey") ?? "");
+}
+
+/** `() => City, ["cityId", "countryCode"], ["id", "countryCode"], { onDelete: "CASCADE" }` */
+function declaredForeignKey(args: string, entity: TypeORMEntity, entities: TypeORMEntity[]): EntityForeignKey[] {
+  const match = /^\s*(?:\(\s*\)\s*=>\s*(\w+)|["'`](\w+)["'`])\s*,\s*\[([^\]]*)\]\s*,\s*\[([^\]]*)\]/.exec(args);
+  if (!match) return [];
+  const targetClass = match[1] ?? match[2]!;
+  // They are the names of properties
+  const names = (list: string, columns: EntityColumn[] = []) =>
+    [...list.matchAll(/["'`](\w+)["'`]/g)].map(([, name]) => findColumn(columns, name!)?.name ?? name!);
+  return [{
+    sourceColumns: names(match[3]!, entity.columns),
+    targetClass,
+    targetColumns: names(match[4]!, findEntity(entities, targetClass)?.columns),
+    ...optionActions(args.slice(match[0].length)),
+  }];
 }
 
 // ── Index parsing ──────────────────────────────────────────────────

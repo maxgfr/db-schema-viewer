@@ -1,5 +1,6 @@
 import { faker } from "@faker-js/faker";
 import type { DBTable, DBField, DBRelationship } from "../domain";
+import { foreignKeysOf } from "../export/foreign-keys";
 import type { ParsedDumpTable, ParsedRow } from "./dump-parser";
 
 const DEFAULT_ROW_COUNT = 30;
@@ -280,15 +281,21 @@ interface FKTarget {
 /**
  * Build FK lookup from both explicit relationships AND field.references.
  * This handles cases where parsers set field.references without creating a relationship entry.
+ * The keys on several columns are not in it: a column alone does not say what they refer to.
  */
 function buildFKLookup(
   tables: DBTable[],
   relationships: DBRelationship[],
+  compositeKeys: ForeignKey[],
 ): Map<string, FKTarget> {
   const fkTargets = new Map<string, FKTarget>();
 
+  const inCompositeKey = new Set(compositeKeys.flatMap((key) => key.sourceFields));
+  const compositeIds = new Set(compositeKeys.map((key) => key.relationship.foreignKey!.id));
+
   // 1. From explicit relationships (authoritative)
   for (const rel of relationships) {
+    if (rel.foreignKey && compositeIds.has(rel.foreignKey.id)) continue;
     fkTargets.set(`${rel.sourceTableId}.${rel.sourceFieldId}`, {
       targetTableId: rel.targetTableId,
       targetFieldId: rel.targetFieldId,
@@ -305,7 +312,7 @@ function buildFKLookup(
     for (const field of table.fields) {
       const key = `${table.id}.${field.id}`;
       if (fkTargets.has(key)) continue;
-      if (!field.references) continue;
+      if (!field.references || inCompositeKey.has(field)) continue;
 
       const targetTable = tableByName.get(field.references.table.toLowerCase());
       if (!targetTable) continue;
@@ -323,6 +330,132 @@ function buildFKLookup(
   }
 
   return fkTargets;
+}
+
+// ── Keys on several columns ────────────────────────────────────────
+
+type Value = string | number | boolean | null;
+type TableValues = Map<string, Value[]>;
+type ForeignKey = ReturnType<typeof foreignKeysOf>[number];
+
+/** Columns whose values are taken together from one row of another table, or of the same one. */
+interface RowKey {
+  sourceFields: DBField[];
+  targetTableId: string;
+  targetFieldIds: string[];
+}
+
+/** So that a search that has no answer ends: beyond it, the table has no more rows. */
+const MAX_ROWS_TRIED = 20_000;
+
+const primaryKeyValue = (field: DBField, index: number): Value => isUuidType(field.type) ? faker.string.uuid() : index + 1;
+
+/**
+ * The columns that cannot be filled one at a time: those of a foreign key on several columns, which
+ * must point to a row that exists, and those of a primary key on several columns made only of
+ * references, which must not be twice the same. Returns their values for each row in turn,
+ * `undefined` when there is no other row, and nothing for a table that has no such column.
+ */
+function rowKeyValues(
+  table: DBTable,
+  compositeKeys: ForeignKey[],
+  fkTargets: Map<string, FKTarget>,
+  generatedValues: Map<string, TableValues>,
+): ((index: number) => Map<string, Value> | undefined) | undefined {
+  const primaryKey = table.fields.filter((f) => f.primaryKey);
+  const composite = compositeKeys.filter((key) => key.sourceTable === table);
+  const inComposite = new Set(composite.flatMap((key) => key.sourceFields));
+  const targetOf = (field: DBField) => fkTargets.get(`${table.id}.${field.id}`);
+  const isReferencesOnly = primaryKey.length > 1 && primaryKey.every((f) => inComposite.has(f) || targetOf(f));
+  if (composite.length === 0 && !isReferencesOnly) return undefined;
+
+  const keys: RowKey[] = composite.map((key) => ({
+    sourceFields: key.sourceFields,
+    targetTableId: key.targetTable.id,
+    targetFieldIds: key.targetFields.map((f) => f.id),
+  }));
+  for (const field of table.fields) {
+    const target = targetOf(field);
+    if (target && (inComposite.has(field) || (isReferencesOnly && field.primaryKey))) {
+      keys.push({ sourceFields: [field], targetTableId: target.targetTableId, targetFieldIds: [target.targetFieldId] });
+    }
+  }
+  // Those that refer to the table itself come last: they follow from the others
+  const isSelf = (key: RowKey) => key.targetTableId === table.id;
+  keys.sort((a, b) => Number(isSelf(a)) - Number(isSelf(b)));
+  const ownKey = primaryKey.filter((f) => !inComposite.has(f) && !targetOf(f));
+  const usedKeys = new Set<string>();
+
+  // The rows a key can point to, by the values that some of its columns already have
+  const indexes = new Map<string, { rowCount: number; rows: Map<string, number[]> }>();
+  const matchingRows = (position: number, columns: Value[][], values: (Value | undefined)[]): number[] => {
+    const known = values.flatMap((value, i) => value === undefined ? [] : [i]);
+    const id = `${position}|${known.join()}`;
+    const found = indexes.get(id) ?? { rowCount: 0, rows: new Map<string, number[]>() };
+    indexes.set(id, found);
+    // The table itself has one more each time
+    for (; found.rowCount < columns[0]!.length; found.rowCount++) {
+      const row = JSON.stringify(known.map((i) => columns[i]![found.rowCount]));
+      const same = found.rows.get(row);
+      if (same) same.push(found.rowCount);
+      else found.rows.set(row, [found.rowCount]);
+    }
+    return found.rows.get(JSON.stringify(known.map((i) => values[i]))) ?? [];
+  };
+
+  return (index) => {
+    let tried = 0;
+
+    const fill = (position: number, values: Map<string, Value>): Map<string, Value> | undefined => {
+      const key = keys[position];
+      if (!key) {
+        const id = JSON.stringify(primaryKey.map((f) => values.get(f.id) ?? primaryKeyValue(f, index)));
+        if (primaryKey.length > 0 && usedKeys.has(id)) return undefined;
+        usedKeys.add(id);
+        return values;
+      }
+      const { sourceFields, targetFieldIds } = key;
+      // A key with a null refers to nothing
+      if (sourceFields.some((f) => values.get(f.id) === null)) return fill(position + 1, values);
+
+      const withRow = (row: (Value | undefined)[]) => {
+        const next = new Map(values);
+        for (const [i, field] of sourceFields.entries()) {
+          const value = row[i];
+          if (value === undefined || value === null || (next.has(field.id) && next.get(field.id) !== value)) return undefined;
+          next.set(field.id, value);
+        }
+        return fill(position + 1, next);
+      };
+      const optional = sourceFields.filter((f) => f.nullable && !f.primaryKey && !values.has(f.id));
+      const withNull = () => optional.length > 0
+        ? fill(position + 1, new Map([...values, ...optional.map((f): [string, Value] => [f.id, null])]))
+        : undefined;
+
+      if (optional.length > 0 && faker.number.float({ min: 0, max: 1 }) < (isSelf(key) ? 0.2 : 0.05)) {
+        const filled = withNull();
+        if (filled) return filled;
+      }
+
+      const targetValues = generatedValues.get(key.targetTableId);
+      const columns = targetFieldIds.map((id) => targetValues?.get(id) ?? []);
+      const rows = matchingRows(position, columns, sourceFields.map((f) => values.get(f.id)));
+      const start = rows.length > 0 ? faker.number.int({ min: 0, max: rows.length - 1 }) : 0;
+      for (let i = 0; i < rows.length && tried < MAX_ROWS_TRIED; i++) {
+        tried++;
+        const rowIndex = rows[(start + i) % rows.length]!;
+        const filled = withRow(columns.map((column) => column[rowIndex]));
+        if (filled) return filled;
+      }
+      // The first row of a table that must refer to itself refers to its own row
+      const own = isSelf(key) ? withRow(targetFieldIds.map((id) => values.get(id))) : undefined;
+      if (own) return own;
+      // Tables that refer to each other: the other one has no rows yet
+      return withNull() ?? (columns[0]!.length === 0 && !isSelf(key) ? fill(position + 1, values) : undefined);
+    };
+
+    return fill(0, new Map(ownKey.map((f) => [f.id, primaryKeyValue(f, index)])));
+  };
 }
 
 // ── Unique value enforcement ───────────────────────────────────────
@@ -394,7 +527,8 @@ export function generateFakeData(
   });
 
   // Build FK lookup from both relationships and field.references
-  const fkTargets = buildFKLookup(validTables, relationships);
+  const compositeKeys = foreignKeysOf({ tables: validTables, relationships }).filter((key) => key.composite);
+  const fkTargets = buildFKLookup(validTables, relationships, compositeKeys);
 
   // Detect self-referential FK fields
   const selfRefFields = new Set<string>();
@@ -433,9 +567,20 @@ export function generateFakeData(
     }
 
     const singleColumnPk = table.fields.filter((f) => f.primaryKey).length === 1;
+    const nextKeyValues = rowKeyValues(table, compositeKeys, fkTargets, generatedValues);
 
-    for (let i = 0; i < rowCount; i++) {
+    // A parent that has fewer rows has no other key to give to a table whose primary key is a reference
+    const keyTarget = singleColumnPk ? fkTargets.get(`${table.id}.${table.fields.find((f) => f.primaryKey)!.id}`) : undefined;
+    const parentKeys = keyTarget && keyTarget.targetTableId !== table.id
+      ? generatedValues.get(keyTarget.targetTableId)?.get(keyTarget.targetFieldId)?.filter((v) => v !== null).length
+      : undefined;
+    const tableRowCount = Math.min(rowCount, parentKeys || rowCount);
+
+    for (let i = 0; i < tableRowCount; i++) {
       const row: ParsedRow = {};
+      const keyValues = nextKeyValues?.(i);
+      // Another row would repeat a primary key, or point to a row that does not exist
+      if (nextKeyValues && !keyValues) break;
 
       for (const field of table.fields) {
         const fkKey = `${table.id}.${field.id}`;
@@ -444,7 +589,9 @@ export function generateFakeData(
 
         let value: string | number | boolean | null;
 
-        if (fkTarget && field.primaryKey) {
+        if (keyValues?.has(field.id)) {
+          value = keyValues.get(field.id)!;
+        } else if (fkTarget && field.primaryKey) {
           // PK that is also an FK (1:1 extension tables, join tables): reuse parent keys,
           // in order for a single-column key so the PK stays unique.
           const parentValues = generatedValues.get(fkTarget.targetTableId)?.get(fkTarget.targetFieldId)
@@ -452,7 +599,7 @@ export function generateFakeData(
           if (parentValues && parentValues.length > 0) {
             value = singleColumnPk ? parentValues[i % parentValues.length]! : faker.helpers.arrayElement(parentValues);
           } else {
-            value = isUuidType(field.type) ? faker.string.uuid() : i + 1;
+            value = primaryKeyValue(field, i);
           }
         } else if (fkTarget) {
           // FK field — pick from referenced table's already-generated values
@@ -473,17 +620,13 @@ export function generateFakeData(
           }
         } else if (field.primaryKey) {
           // PK — sequential ints or UUIDs
-          if (isUuidType(field.type)) {
-            value = faker.string.uuid();
-          } else {
-            value = i + 1;
-          }
+          value = primaryKeyValue(field, i);
         } else {
           value = generators.get(field.id)!(i);
         }
 
         // Nullable handling: ~10% null for regular fields, ~5% for FK fields
-        if (field.nullable && !field.primaryKey && !isSelfRef) {
+        if (field.nullable && !field.primaryKey && !isSelfRef && !keyValues?.has(field.id)) {
           if (fkTarget && faker.number.float({ min: 0, max: 1 }) < 0.05) {
             value = null;
           } else if (!fkTarget && faker.number.float({ min: 0, max: 1 }) < 0.1) {

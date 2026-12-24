@@ -1,15 +1,20 @@
 import type { Diagram, Cardinality } from "../domain";
-import type { ParsedColumn, ParsedRelationship } from "../parsing/types";
+import type { ParsedColumn, ParsedIndex } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
+import {
+  type Entity,
+  type EntityProperty,
+  type JoinColumn,
+  entityRelationships,
+  entityTables,
+  resolveEntityColumns,
+} from "../parsing/entity-columns";
 import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 import { resolveClassInheritance } from "../parsing/inline-helpers";
 
-interface MikroORMEntity {
-  className: string;
-  tableName: string;
-  columns: (ParsedColumn & { cardinality?: Cardinality })[];
-  indexes: { name: string; columns: string[]; unique: boolean }[];
+interface MikroORMEntity extends Entity {
+  indexes: ParsedIndex[];
 }
 
 /**
@@ -19,69 +24,12 @@ interface MikroORMEntity {
 export function parseMikroORMSchema(content: string, name?: string): Diagram {
   const entities = extractEntities(content);
 
-  // Build className -> tableName map for resolving FK references
-  const classToTable = new Map<string, string>();
-  for (const entity of entities) {
-    classToTable.set(entity.className, entity.tableName);
-  }
-
-  // Convert to shared types, resolving class names to table names
-  const parsedTables = entities.map((entity) => ({
-    name: entity.tableName,
-    columns: entity.columns.map((col) => {
-      const resolved = col.references
-        ? {
-            ...col.references,
-            table:
-              classToTable.get(col.references.table) || col.references.table,
-          }
-        : undefined;
-      return {
-        name: col.name,
-        type: col.type,
-        primaryKey: col.primaryKey,
-        unique: col.unique,
-        nullable: col.nullable,
-        default: col.default,
-        comment: col.comment,
-        references: resolved,
-      };
-    }),
-    indexes: entity.indexes,
-    isView: false,
-  }));
-
-  // Build explicit relationships from FK columns
-  const relationships: ParsedRelationship[] = [];
-  for (const entity of entities) {
-    for (const col of entity.columns) {
-      if (!col.references) continue;
-
-      const resolvedTargetTable =
-        classToTable.get(col.references.table) || col.references.table;
-
-      // Find the target entity's PK field name
-      const targetEntity = entities.find(
-        (e) =>
-          e.className === col.references!.table ||
-          e.tableName === resolvedTargetTable,
-      );
-      const targetPKName =
-        targetEntity?.columns.find((c) => c.primaryKey)?.name;
-
-      relationships.push({
-        sourceTable: entity.tableName,
-        sourceColumn: col.name,
-        targetTable: resolvedTargetTable,
-        targetColumn: targetPKName || col.references.column,
-        cardinality: col.cardinality,
-      });
-    }
-  }
+  // A single join column is named as its property, so the ones of a key start with it
+  resolveEntityColumns(entities, (property, referenced) => `${property}_${referenced.name}`);
 
   return buildDiagram(
-    parsedTables,
-    relationships,
+    entityTables(entities),
+    entityRelationships(entities),
     "postgresql",
     name ?? "MikroORM Schema",
   );
@@ -137,10 +85,10 @@ function extractEntities(content: string): MikroORMEntity[] {
       }
     }
 
-    const columns = parseEntityColumns(body);
+    const properties = parseEntityColumns(body, (name) => classBodies.has(name));
     const indexes = parseEntityIndexes(body);
 
-    entities.push({ className, tableName, columns, indexes });
+    entities.push({ className, tableName, properties, columns: [], foreignKeys: [], indexes });
   }
 
   return entities;
@@ -151,8 +99,9 @@ function extractEntities(content: string): MikroORMEntity[] {
 
 function parseEntityColumns(
   body: string,
-): (ParsedColumn & { cardinality?: Cardinality })[] {
-  const columns: (ParsedColumn & { cardinality?: Cardinality })[] = [];
+  isClass: (name: string) => boolean,
+): EntityProperty[] {
+  const properties: EntityProperty[] = [];
 
   // Match one or more decorators followed by a field declaration
   // Decorator: @Word(...) possibly with nested parens. The type ends at `;` or
@@ -171,7 +120,8 @@ function parseEntityColumns(
     const isManyToMany = /@ManyToMany\s*\(/.test(decorators);
     if (isOneToMany || isManyToMany) continue;
 
-    const isPrimaryKey = /@PrimaryKey\s*\(/.test(decorators);
+    const hasPrimaryKey = /@PrimaryKey\s*\(/.test(decorators);
+    const isPrimaryKey = hasPrimaryKey || /\bprimary\s*:\s*true/.test(decorators);
     const isProperty = /@Property\s*\(/.test(decorators);
     const isManyToOne = /@ManyToOne\s*\(/.test(decorators);
     const isOneToOne = /@OneToOne\s*\(/.test(decorators);
@@ -246,7 +196,7 @@ function parseEntityColumns(
     }
 
     // Handle @PrimaryKey() options
-    if (isPrimaryKey) {
+    if (hasPrimaryKey) {
       const pkOptMatch = decorators.match(
         /@PrimaryKey\s*\(\s*(?:\{([^}]*)\})?\s*\)/,
       );
@@ -271,21 +221,21 @@ function parseEntityColumns(
     // Handle @ManyToOne / @OneToOne FK columns
     let references: ParsedColumn["references"] | undefined;
     let cardinality: Cardinality | undefined;
+    let relation: EntityProperty["relation"];
 
     if (isManyToOne || isOneToOne) {
       cardinality = isManyToOne ? "one-to-many" : "one-to-one";
 
-      // @ManyToOne(() => Entity) or @OneToOne(() => Entity)
-      const relMatch = decorators.match(
-        /@(?:ManyToOne|OneToOne)\s*\(\s*\(\)\s*=>\s*(\w+)/,
-      );
-      if (relMatch) {
-        references = {
-          table: relMatch[1]!,
-          column: "id", // Convention: FK references 'id' by default
-          // Version 6 names them deleteRule and updateRule
-          ...optionActions(decorators, "onDelete|deleteRule", "onUpdateIntegrity|updateRule"),
-        };
+      const targetClass = relationTarget(decorators, tsType, isClass);
+      if (targetClass) {
+        // Version 6 names them deleteRule and updateRule
+        const actions = optionActions(decorators, "onDelete|deleteRule", "onUpdateIntegrity|updateRule");
+        // Convention: FK references 'id' by default
+        references = { table: targetClass, column: "id", ...actions };
+        // The side of a one-to-one that has no column of its own says which property has it
+        if (!/\bmappedBy\s*:/.test(decorators)) {
+          relation = { targetClass, joins: joinColumns(decorators), nullable: /\bnullable\s*:\s*true/.test(decorators), ...actions };
+        }
       }
 
       // For ManyToOne/OneToOne, the column name is typically fieldName + "Id" or just fieldName
@@ -295,19 +245,47 @@ function parseEntityColumns(
       }
     }
 
-    columns.push({
-      name: columnName,
-      type: colType,
-      primaryKey: isPrimaryKey,
-      unique: unique || isPrimaryKey,
-      nullable: isPrimaryKey ? false : nullable,
-      default: defaultValue,
-      references,
-      cardinality,
+    properties.push({
+      column: {
+        property: fieldName,
+        name: columnName,
+        type: colType,
+        primaryKey: isPrimaryKey,
+        unique,
+        nullable: isPrimaryKey ? false : nullable,
+        default: defaultValue,
+        references,
+        cardinality,
+      },
+      explicit: hasPrimaryKey || isProperty || isEnum,
+      relation,
     });
   }
 
-  return columns;
+  return properties;
+}
+
+/**
+ * `() => Entity` or `"Entity"`, alone or as the option `entity`. Without either, MikroORM takes the
+ * type of the property, which is how a key made of relations is often written: `@ManyToOne({ primary: true })`.
+ */
+function relationTarget(decorators: string, tsType: string, isClass: (name: string) => boolean): string | undefined {
+  const stated = /@(?:ManyToOne|OneToOne)\s*\(\s*(\{[^}]*?\bentity\s*:\s*)?(?:\(\)\s*=>\s*(\w+)|["'`](\w+)["'`])/.exec(decorators);
+  if (stated && !stated[1]) return stated[2] ?? stated[3];
+  // The side that has no column of its own
+  if (/\bmappedBy\s*:/.test(decorators)) return undefined;
+  if (stated) return stated[2] ?? stated[3];
+  const type = /^(?:\w+\s*<\s*)?(\w+)/.exec(tsType)?.[1];
+  return type && isClass(type) ? type : undefined;
+}
+
+/** `joinColumns: ["order_id", "line_no"]`, also named fieldNames, with the columns they refer to. */
+function joinColumns(options: string): JoinColumn[] {
+  const listed = (key: string) =>
+    [...(new RegExp(String.raw`\b(?:${key})\s*:\s*\[([^\]]*)\]`).exec(options)?.[1] ?? "").matchAll(/["'`](\w+)["'`]/g)].map((m) => m[1]!);
+  const names = listed("joinColumns|fieldNames");
+  const referenced = listed("referencedColumnNames");
+  return (names.length > 0 ? names : referenced).map((_, i) => ({ name: names[i], referenced: referenced[i] }));
 }
 
 // -- Index parsing ------------------------------------------------------------

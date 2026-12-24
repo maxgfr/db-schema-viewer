@@ -1,16 +1,20 @@
 import type { Diagram, Cardinality } from "../domain";
-import type { ParsedColumn, ParsedRelationship } from "../parsing/types";
+import type { ParsedColumn, ParsedRelationship, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
+import { foreignKeyPairs } from "../parsing/foreign-key";
 import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 import { inlineObjectSpreads } from "../parsing/inline-helpers";
+
+/** `field` is the name in the database, when it is not the one of the attribute. */
+type SequelizeColumn = ParsedColumn & { field?: string };
 
 interface SequelizeModel {
   /** The variable/class name used in code (e.g., `User`, `Post`) */
   className: string;
   /** The SQL table name (from modelName / first arg / tableName option) */
   tableName: string;
-  columns: ParsedColumn[];
+  columns: SequelizeColumn[];
   indexes: { name: string; columns: string[]; unique: boolean }[];
 }
 
@@ -23,6 +27,7 @@ interface SequelizeModel {
  * - DataTypes: STRING, INTEGER, BOOLEAN, DATE, TEXT, FLOAT, DECIMAL, UUID, JSON, ENUM
  * - Column options: primaryKey, allowNull, unique, defaultValue, references
  * - Associations: belongsTo, hasMany, hasOne, belongsToMany
+ * - `queryInterface.addConstraint('table', { ... })` for a primary or foreign key, on several columns or one
  */
 export function parseSequelizeSchema(content: string, name?: string): Diagram {
   // Strip comments to avoid false matches
@@ -44,8 +49,16 @@ export function parseSequelizeSchema(content: string, name?: string): Diagram {
     classToTable.set(model.className, model.tableName);
   }
 
+  extractConstraints(cleaned, models, relationships);
+  for (const model of models) {
+    // Of a key on several columns, none is unique alone
+    const primary = model.columns.filter((c) => c.primaryKey);
+    if (primary.length === 1) primary[0]!.unique = true;
+  }
+
   // Extract FK relationships from column `references`
   for (const model of models) {
+    const found: { sourceColumn: SequelizeColumn; targetModel?: SequelizeModel; relationship: ParsedRelationship }[] = [];
     for (const col of model.columns) {
       if (!col.references) continue;
 
@@ -58,14 +71,41 @@ export function parseSequelizeSchema(content: string, name?: string): Diagram {
       const targetModel = models.find(
         (m) => m.tableName === resolvedTable || m.className === resolvedTable,
       );
-      const targetPK = targetModel?.columns.find((c) => c.primaryKey)?.name;
+      const targetColumn = targetModel && (findColumn(targetModel, col.references.column) ?? targetModel.columns.find((c) => c.primaryKey));
+      if (targetColumn) col.references.column = targetColumn.name;
 
-      relationships.push({
-        sourceTable: model.tableName,
-        sourceColumn: col.name,
-        targetTable: resolvedTable,
-        targetColumn: targetPK || col.references.column,
+      found.push({
+        sourceColumn: col,
+        targetModel,
+        relationship: {
+          sourceTable: model.tableName,
+          sourceColumn: col.name,
+          targetTable: resolvedTable,
+          targetColumn: col.references.column,
+        },
       });
+    }
+
+    // A model has no other way to refer to a key on several columns than one `references` for each of them
+    for (const targetModel of new Set(found.map((f) => f.targetModel))) {
+      const toTarget = found.filter((f) => f.targetModel === targetModel);
+      const key = targetModel?.columns.filter((c) => c.primaryKey) ?? [];
+      const pairs = key.flatMap((c) => toTarget.filter((f) => f.relationship.targetColumn === c.name));
+      const isWholeKey = key.length > 1 && pairs.length === key.length && new Set(pairs.map((f) => f.relationship.targetColumn)).size === key.length;
+      if (isWholeKey) {
+        const { sourceTable, targetTable } = pairs[0]!.relationship;
+        const isStated = relationships.some((r) => r.foreignKey && r.sourceTable === sourceTable && r.targetTable === targetTable
+          && r.sourceColumn === pairs[0]!.relationship.sourceColumn);
+        if (!isStated) relationships.push(...foreignKeyPairs({
+          sourceTable,
+          sourceColumns: pairs.map((f) => f.relationship.sourceColumn),
+          targetTable,
+          targetColumns: pairs.map((f) => f.relationship.targetColumn),
+          ...actionsOf(pairs.map((f) => f.sourceColumn)),
+        }));
+        for (const { sourceColumn } of pairs) sourceColumn.references = undefined;
+      }
+      relationships.push(...toTarget.filter((f) => !isWholeKey || !pairs.includes(f)).map((f) => f.relationship));
     }
   }
 
@@ -75,7 +115,7 @@ export function parseSequelizeSchema(content: string, name?: string): Diagram {
   // Convert to shared ParsedTable format
   const parsedTables = models.map((m) => ({
     name: m.tableName,
-    columns: m.columns,
+    columns: m.columns.map(({ field: _field, ...col }) => col),
     indexes: m.indexes,
     isView: false,
   }));
@@ -86,6 +126,19 @@ export function parseSequelizeSchema(content: string, name?: string): Diagram {
     "postgresql",
     name ?? "Sequelize Schema",
   );
+}
+
+/** By the name of the attribute, or by the one in the database. */
+function findColumn(model: SequelizeModel | undefined, name: string): SequelizeColumn | undefined {
+  return model?.columns.find((c) => c.field === name) ?? model?.columns.find((c) => c.name === name);
+}
+
+/** The actions of a key whose columns each state them. */
+function actionsOf(columns: SequelizeColumn[]): ReferentialActions {
+  const stated = columns.map((c) => c.references);
+  const onDelete = stated.find((r) => r?.onDelete)?.onDelete;
+  const onUpdate = stated.find((r) => r?.onUpdate)?.onUpdate;
+  return { ...(onDelete && { onDelete }), ...(onUpdate && { onUpdate }) };
 }
 
 // ── Comment stripping ────────────────────────────────────────────
@@ -205,10 +258,48 @@ function extractInitModels(content: string, models: SequelizeModel[]): void {
   }
 }
 
+// ── queryInterface.addConstraint() extraction ────────────────────
+
+/** The primary and foreign keys that a migration adds after the tables. */
+function extractConstraints(content: string, models: SequelizeModel[], relationships: ParsedRelationship[]): void {
+  const constraintRegex = /\.addConstraint\s*\(\s*["'`](\w+)["'`]\s*,\s*\{/g;
+  for (const match of content.matchAll(constraintRegex)) {
+    const options = extractBraceBlock(content, match.index + match[0].length - 1);
+    const model = models.find((m) => m.tableName === match[1]);
+    if (!options || !model) continue;
+
+    const block = /\breferences\s*:\s*\{([^}]*)\}/.exec(options);
+    const own = block ? options.replace(block[0], "") : options;
+    const names = (text: string) => [...(/\bfields\s*:\s*\[([^\]]*)\]/.exec(text)?.[1] ?? "").matchAll(/["'`](\w+)["'`]/g)].map((m) => m[1]!);
+    const columns = names(own).map((name) => findColumn(model, name));
+    const type = /\btype\s*:\s*["'`]([\w ]+)["'`]/.exec(own)?.[1]?.toLowerCase();
+
+    if (type === "primary key") {
+      for (const column of columns) {
+        if (column) Object.assign(column, { primaryKey: true, nullable: false });
+      }
+    } else if (type === "foreign key" && block) {
+      const stated = (option: string) => new RegExp(`\\b${option}\\s*:\\s*["'\`](\\w+)["'\`]`).exec(block[1]!)?.[1];
+      const targetTable = stated("table");
+      const field = stated("field");
+      if (!targetTable) continue;
+      const target = models.find((m) => m.tableName === targetTable);
+      const targetColumns = field ? [field] : names(block[1]!);
+      relationships.push(...foreignKeyPairs({
+        sourceTable: model.tableName,
+        sourceColumns: names(own).map((name, i) => columns[i]?.name ?? name),
+        targetTable,
+        targetColumns: targetColumns.map((name) => findColumn(target, name)?.name ?? name),
+        ...optionActions(own),
+      }));
+    }
+  }
+}
+
 // ── Column parsing ───────────────────────────────────────────────
 
-function parseSequelizeColumns(body: string): ParsedColumn[] {
-  const columns: ParsedColumn[] = [];
+function parseSequelizeColumns(body: string): SequelizeColumn[] {
+  const columns: SequelizeColumn[] = [];
 
   // Split body into top-level field entries by finding `fieldName: { ... }` or `fieldName: DataTypes.X`
   // We use a regex to find field names followed by either a block or a DataTypes reference
@@ -249,7 +340,7 @@ function parseSequelizeColumns(body: string): ParsedColumn[] {
   return columns;
 }
 
-function parseColumnBlock(fieldName: string, blockBody: string): ParsedColumn | null {
+function parseColumnBlock(fieldName: string, blockBody: string): SequelizeColumn | null {
   // Extract `type: DataTypes.X(...)` or `type: Sequelize.X(...)`
   const typeMatch = blockBody.match(
     /type\s*:\s*(?:new\s+)?(?:DataTypes|Sequelize)\s*\.\s*(\w+)(?:\s*\(([^)]*)\))?/,
@@ -279,11 +370,11 @@ function parseColumnBlock(fieldName: string, blockBody: string): ParsedColumn | 
   );
   if (referencesMatch) {
     const refBody = referencesMatch[1]!;
-    const modelMatch = refBody.match(/model\s*:\s*["'`](\w+)["'`]/);
+    const modelMatch = refBody.match(/model\s*:\s*(?:["'`](\w+)["'`]|(\w+)\s*(?:,|$))/);
     const keyMatch = refBody.match(/key\s*:\s*["'`](\w+)["'`]/);
     if (modelMatch) {
       references = {
-        table: modelMatch[1]!,
+        table: modelMatch[1] ?? modelMatch[2]!,
         column: keyMatch ? keyMatch[1]! : "id",
         ...optionActions(blockBody),
       };
@@ -294,10 +385,11 @@ function parseColumnBlock(fieldName: string, blockBody: string): ParsedColumn | 
     name: fieldName,
     type: mapSequelizeType(dataType, typeArgs),
     primaryKey: isPK,
-    unique: isUnique || isPK,
+    unique: isUnique,
     nullable: isPK ? false : isNullable,
     default: defaultValue,
     references,
+    field: /\bfield\s*:\s*["'`](\w+)["'`]/.exec(referencesMatch ? blockBody.replace(referencesMatch[0], "") : blockBody)?.[1],
   };
 }
 
