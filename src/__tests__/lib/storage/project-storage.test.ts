@@ -287,6 +287,19 @@ describe("id conflicts", () => {
     expect(opened.diagram.sourceContent).toBe(stored.diagram.sourceContent);
   });
 
+  it("does not let a tab opened earlier erase the notes that a link opened again holds", async () => {
+    const note = { id: "n", text: "check this", x: 0, y: 0, color: "0" };
+    const earlier = (await loadProject("test-1"))!;
+    const noted = { ...earlier, annotations: [note], updatedAt: "2024-02-01T00:00:00.000Z" };
+    await saveProject(noted, earlier);
+    // Its link says nothing of when it was saved
+    const opened = await resolveSharedProject({ ...createProject(noted.diagram), annotations: [note] }, false);
+    await saveProject(opened, opened);
+    const panned = { ...earlier, viewSettings: { viewport: { x: 5, y: 5, zoom: 1 } }, updatedAt: "2024-02-02T00:00:00.000Z" };
+    expect((await saveProject(panned, earlier)).newer?.annotations).toEqual([note]);
+    expect((await loadProject("test-1"))?.annotations).toEqual([note]);
+  });
+
   it("opens an unknown shared link as is", async () => {
     const shared = createProject({ ...stored.diagram, id: "other" });
     expect((await resolveSharedProject(shared, false)).diagram.id).toBe("other");

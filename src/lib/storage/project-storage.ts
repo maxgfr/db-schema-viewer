@@ -373,7 +373,8 @@ export async function withoutIdConflict(incoming: Project): Promise<Project> {
 /**
  * A reload reopens the local copy of the link, or the copy that kept what was not saved in this
  * tab when another one changed the project; any other visit to a link whose id exists
- * locally with different content opens it under a new id.
+ * locally with different content opens it under a new id. A link does not say when its project was
+ * saved: without the date of the local one, the other tabs would not see that it changed.
  */
 export async function resolveSharedProject(shared: Project, reload: boolean): Promise<Project> {
   const stored = await loadProject(shared.diagram.id);
@@ -384,5 +385,5 @@ export async function resolveSharedProject(shared: Project, reload: boolean): Pr
   const withSource = stored.diagram.sourceContent && sameDiagram(stored, shared)
     ? { ...shared, diagram: { ...shared.diagram, sourceContent: stored.diagram.sourceContent } }
     : shared;
-  return sameContent(stored, shared) ? withSource : fork(withSource);
+  return sameContent(stored, shared) ? { ...withSource, updatedAt: stored.updatedAt } : fork(withSource);
 }
