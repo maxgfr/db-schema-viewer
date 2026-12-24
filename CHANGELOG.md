@@ -1,3 +1,11 @@
+## [3.2.5](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.4...v3.2.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* keep the enum types of a schema ([6f236bc](https://github.com/maxgfr/db-schema-viewer/commit/6f236bcb7fdce3430b26e6a83418c30b254056e4))
+* write the text of a default that has a cast in Prisma and Drizzle ([b87d5f5](https://github.com/maxgfr/db-schema-viewer/commit/b87d5f589a7acb311b89c808e6c13f9fba7aea9f))
+
 ## [3.2.4](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.3...v3.2.4) (2026-12-23)
 
 
