@@ -13,6 +13,8 @@ const FAMILY: Partial<Record<DatabaseType, DatabaseType>> = {
 /** Where `\` escapes in a text, and `length` counts bytes. */
 const LIKE_MYSQL: readonly DatabaseType[] = ["mysql", "clickhouse"];
 
+const CAST = /::\s*(?:text|varchar|character\s+varying|numeric|integer|bigint|smallint)\b(?:\(\d+(?:,\s*\d+)?\))?/.source;
+
 const tokens = (text: RegExp) => new RegExp([
   /(?<space>\s+)/,
   /(?<escaped>[eE]'(?:[^'\\]|''|\\[\s\S])*')/,
@@ -22,12 +24,27 @@ const tokens = (text: RegExp) => new RegExp([
   /(?<number>\d+(?:\.\d+)?(?![\w.]))/,
   /(?<operator>[=<>!+*%-]+)/,
   /(?<mark>[(),])/,
-  /(?<cast>::\s*(?:text|varchar|character\s+varying|numeric|integer|bigint|smallint)\b(?:\(\d+(?:,\s*\d+)?\))?(?!\s*\[))/,
+  new RegExp(`(?<cast>${CAST}(?!\\s*\\[))`),
   /(?<bracket>\[[\p{L}_][^\]]*\])/u,
   /(?<other>[\s\S])/,
 ].map((part) => part.source).join("|"), "gu");
 const TOKEN = tokens(/(?<text>'(?:[^']|'')*')/);
 const TOKEN_MYSQL = tokens(/(?<text>'(?:[^'\\]|''|\\[\s\S])*')/);
+
+const VALUE = `(?:'(?:[^']|'')*'|-?\\d+(?:\\.\\d+)?)`;
+const ITEM = `(?:\\(${VALUE}(?:${CAST})?\\)|${VALUE})(?:${CAST})?`;
+const ARRAY = `ARRAY\\[(?:${ITEM})(?:,\\s*${ITEM})*\\]`;
+/** The second branch is a text, left alone whatever it holds. */
+const IN_ARRAY = new RegExp(`(?<![<>!=~*])(?<operator>=\\s*ANY|<>\\s*ALL)\\s*\\((?<array>\\(${ARRAY}\\)|${ARRAY})(?:${CAST}\\[\\])?\\)|'(?:[^']|'')*'`, "gi");
+
+/** PostgreSQL keeps `a IN ('x', 'y')` as `a = ANY (ARRAY['x', 'y'])`, which the others do not read. */
+function arraysAsLists(expression: string): string {
+  return expression.replace(IN_ARRAY, (match, operator?: string, array?: string) => {
+    if (!operator || !array) return match;
+    const values = [...array.matchAll(new RegExp(`(${VALUE})(?:${CAST})?`, "gi"))].map((item) => item[1]);
+    return `${operator.startsWith("=") ? "IN" : "NOT IN"} (${values.join(", ")})`;
+  });
+}
 
 /** What all the databases read alike. */
 const KEYWORDS = new Set(["AND", "OR", "NOT", "IN", "IS", "NULL", "BETWEEN", "LIKE", "TRUE", "FALSE", "CASE", "WHEN", "THEN", "ELSE", "END"]);
@@ -59,7 +76,8 @@ export function checkExpression(
   const from = FAMILY[source] ?? source;
   const to = FAMILY[target] ?? target;
   const columns = new Map(table.fields.map((field) => [field.name.toLowerCase(), field]));
-  const read = [...expression.matchAll(LIKE_MYSQL.includes(from) ? TOKEN_MYSQL : TOKEN)];
+  const asLists = from === "postgresql" && to !== from ? arraysAsLists(expression) : expression;
+  const read = [...asLists.matchAll(LIKE_MYSQL.includes(from) ? TOKEN_MYSQL : TOKEN)];
   const next = (i: number) => read.slice(i + 1).find((token) => !token.groups!.space)?.[0] ?? "";
 
   if (from === to) {

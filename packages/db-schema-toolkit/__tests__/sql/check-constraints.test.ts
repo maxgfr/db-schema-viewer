@@ -107,6 +107,22 @@ describe("CHECK constraints in the exported SQL", () => {
     expect(exported('CREATE TABLE t (`Kind` VARCHAR(9), CHECK (`Kind` IN ("it\'s", \'b\')));', "mysql", "postgresql")).toEqual([`CHECK ("Kind" IN ('it''s', 'b'))`]);
   });
 
+  it("give the list of values that pg_dump writes as an array", () => {
+    const list = (check: string, to: DatabaseType = "mysql") => exported(`CREATE TABLE t (s VARCHAR(20), n INT, CHECK (${check}));`, "postgresql", to);
+    // What PostgreSQL keeps of s IN ('a', 'it''s, b') for a varchar, for a text, and before its version 9.5
+    expect(list("((s)::text = ANY ((ARRAY['a'::character varying, 'it''s, b'::character varying])::text[]))")).toEqual(["CHECK (((`s`) IN ('a', 'it''s, b')))"]);
+    expect(list("(s = ANY (ARRAY['a'::text, 'b]'::text]))", "sqlite")).toEqual([`CHECK (("s" IN ('a', 'b]')))`]);
+    expect(list("((s)::text = ANY (ARRAY[('a'::character varying(10))::text, ('b'::character varying)::text]))")).toEqual(["CHECK (((`s`) IN ('a', 'b')))"]);
+    expect(list("(n <> ALL (ARRAY[1, -2, 3.5]))")).toEqual(["CHECK ((`n` NOT IN (1, -2, 3.5)))"]);
+    // PostgreSQL gets it as it was
+    expect(list("(s = ANY (ARRAY['a'::text]))", "postgresql")).toEqual(["CHECK ((s = ANY (ARRAY['a'::text])))"]);
+    // Not a list of values, or not the same question
+    for (const other of ["n = ANY (ARRAY[n, 1])", "n > ANY (ARRAY[1, 2])", "n = ALL (ARRAY[1, 2])", "n >= ALL (ARRAY[1, 2])", "s = ANY (ARRAY['a'::kind])", "n = ANY (ARRAY[]::integer[])"]) {
+      expect(list(other)[0]).toMatch(/^-- Not exported/);
+    }
+    expect(list("s <> '= ANY (ARRAY[1])'")).toEqual(["CHECK (`s` <> '= ANY (ARRAY[1])')"]);
+  });
+
   it("name a column as it is created", () => {
     expect(exported("CREATE TABLE t (Price INT, low INT, CHECK (Price > low AND price::int < 9));", "postgresql")).toEqual(['CHECK ("Price" > low AND "Price"::int < 9)']);
   });
