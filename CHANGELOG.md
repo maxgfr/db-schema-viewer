@@ -1,3 +1,23 @@
+## [3.2.8](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.7...v3.2.8) (2026-12-24)
+
+
+### Bug Fixes
+
+* **drizzle:** keep a foreign key to a table of another file ([77a33fd](https://github.com/maxgfr/db-schema-viewer/commit/77a33fdf0be0fb971002d7242c89d70ae285428e))
+* **dump:** keep apart the tables of the same name in two schemas ([9e4dd00](https://github.com/maxgfr/db-schema-viewer/commit/9e4dd0037e432d0af2bb63a87fd62b5443ef2eb1))
+* **dump:** keep binary values as written ([51e71d3](https://github.com/maxgfr/db-schema-viewer/commit/51e71d325eac54ab1859abad00f4a272ffd86efe))
+* **dump:** read the row after an empty # comment ([dbfdab6](https://github.com/maxgfr/db-schema-viewer/commit/dbfdab6b93d099d615b13674b1b0ef988a26b072))
+* **dump:** show the columns that only a later INSERT names ([5a46206](https://github.com/maxgfr/db-schema-viewer/commit/5a462060d31c84b967f0606dd781ef3d8436383b))
+* **export:** create SQLite tables without the schema that SQLite does not have ([29db5b0](https://github.com/maxgfr/db-schema-viewer/commit/29db5b0baae51fae82ffa21da5190865e9f07d41))
+* **export:** write the defaults that are not a text as what they are in Prisma and Drizzle ([1231a08](https://github.com/maxgfr/db-schema-viewer/commit/1231a08c24254a9a1ac08535d1b492fc721edb73))
+* **export:** write the schemas and the names of several words in DBML ([2e89138](https://github.com/maxgfr/db-schema-viewer/commit/2e891389fac8aed48eea64c28aca0ce4d27fe468))
+* **export:** write the SQL that a Prisma dbgenerated default holds ([ccafe55](https://github.com/maxgfr/db-schema-viewer/commit/ccafe5502c4a9728b63f660ae09fa94a322a7772))
+* **sql:** keep a foreign key on the table of its schema ([d92a4e3](https://github.com/maxgfr/db-schema-viewer/commit/d92a4e34eda102d32a92792be8a1306e78b16427))
+* **sql:** leave the rows out of a file that starts with a psql command ([55dc154](https://github.com/maxgfr/db-schema-viewer/commit/55dc1545e450453779ce66377e8bdd89a67d699d))
+* **sql:** read the keys that name a column in another case ([871860b](https://github.com/maxgfr/db-schema-viewer/commit/871860b445cd7c065cf8bcf7dbf0fadb916178e6))
+* **storage:** keep the notes of a project whose link is opened again ([ecb8213](https://github.com/maxgfr/db-schema-viewer/commit/ecb8213c7dcbf8835561579dedf21a7c26c5cd1f))
+* **storage:** keep the source of a project when its own file is imported ([7f8d6a6](https://github.com/maxgfr/db-schema-viewer/commit/7f8d6a6d1408843d372a408bdc7d264b843510f8))
+
 ## [3.2.7](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.6...v3.2.7) (2026-12-24)
 
 
