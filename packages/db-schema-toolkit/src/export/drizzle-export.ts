@@ -1,5 +1,6 @@
 import type { Diagram, DBTable, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
+import { foreignKeysOf } from "./foreign-keys";
 import { arrayDefault, arrayDimensions, baseType, castText, columnIndexes, enumValues, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, statedActions, typeArguments } from "./column-utils";
 
 type DrizzleDialect = "pg" | "mysql" | "sqlite";
@@ -347,7 +348,11 @@ export function exportDiagramToDrizzle(diagram: Diagram): string {
   // Build FK map: "sourceTableId:sourceFieldId" -> { targetTableName, targetFieldName }
   const fkMap = new Map<string, { targetTableName: string; targetFieldName: string }>();
   const tablesById = new Map(diagram.tables.map((t) => [t.id, t]));
+  // Those on several columns are declared after the columns
+  const compositeKeys = foreignKeysOf(diagram).filter((key) => key.composite);
+  const compositeIds = new Set(compositeKeys.map((key) => key.relationship.foreignKey!.id));
   for (const rel of diagram.relationships) {
+    if (rel.foreignKey && compositeIds.has(rel.foreignKey.id)) continue;
     const targetTable = tablesById.get(rel.targetTableId);
     const targetField = targetTable?.fields.find((f) => f.id === rel.targetFieldId);
     if (targetTable && targetField) {
@@ -363,7 +368,7 @@ export function exportDiagramToDrizzle(diagram: Diagram): string {
     for (const field of table.fields) {
       if (field.isForeignKey && field.references) {
         const key = `${table.id}:${field.id}`;
-        if (!fkMap.has(key)) {
+        if (!fkMap.has(key) && !compositeKeys.some((composite) => composite.sourceFields.includes(field))) {
           fkMap.set(key, {
             targetTableName: field.references.table,
             targetFieldName: field.references.field,
@@ -410,6 +415,14 @@ export function exportDiagramToDrizzle(diagram: Diagram): string {
     if (compositePrimaryKey) {
       usedBuilders.add("primaryKey");
       extras.push(`primaryKey({ columns: [${columnList(pkFields.map((f) => f.name))}] })`);
+    }
+    for (const key of compositeKeys) {
+      if (key.sourceTable !== table) continue;
+      usedBuilders.add("foreignKey");
+      const target = key.targetTable === table ? "table" : toCamelCase(key.targetTable.name);
+      const foreignColumns = key.targetFields.map((f) => `${target}.${toCamelCase(f.name)}`).join(", ");
+      const actions = key.actions.map(({ event, action }) => `.${event}("${action.toLowerCase()}")`).join("");
+      extras.push(`foreignKey({ columns: [${columnList(key.sourceFields.map((f) => f.name))}], foreignColumns: [${foreignColumns}] })${actions}`);
     }
     for (const idx of indexes) {
       const builder = idx.unique ? "uniqueIndex" : "index";

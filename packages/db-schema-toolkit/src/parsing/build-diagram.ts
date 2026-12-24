@@ -94,17 +94,21 @@ function resolveRelationships(
 
   const relationships: DBRelationship[] = [];
   const seen = new Set<string>();
+  const seenPairs = new Set<string>();
 
   const addRel = (
     source: DBTable,
     sourceField: DBField,
     target: DBTable,
     targetField: DBField,
-    cardinality?: ParsedRelationship["cardinality"],
+    rel?: ParsedRelationship,
   ) => {
-    const key = `${source.id}|${sourceField.id}|${target.id}|${targetField.id}`;
-    if (seen.has(key)) return;
+    const pair = `${source.id}|${sourceField.id}|${target.id}|${targetField.id}`;
+    // Two foreign keys can have a pair of columns in common; what is said of a pair alone adds nothing
+    const key = rel?.foreignKey ? `${pair}|${rel.foreignKey}` : pair;
+    if (seen.has(key) || (!rel && seenPairs.has(pair))) return;
     seen.add(key);
+    seenPairs.add(pair);
 
     relationships.push({
       id: generateId(),
@@ -113,20 +117,30 @@ function resolveRelationships(
       targetTableId: target.id,
       targetFieldId: targetField.id,
       cardinality:
-        cardinality ?? (sourceField.unique ? "one-to-one" : "one-to-many"),
+        rel?.cardinality ?? (sourceField.unique && !rel?.foreignKey ? "one-to-one" : "one-to-many"),
+      ...(rel?.foreignKey && { foreignKey: { id: rel.foreignKey, ...actionsOf(rel) } }),
     });
   };
 
-  // 1. Explicit relationships first (may carry parser-specific cardinality)
-  for (const rel of parsedRelationships) {
+  // 1. Explicit relationships first (may carry parser-specific cardinality). The foreign keys on one
+  // column come before the others: `references` on a column is about its own key when it has one.
+  const ordered = [...parsedRelationships.filter((rel) => !rel.foreignKey), ...parsedRelationships.filter((rel) => rel.foreignKey)];
+  for (const rel of ordered) {
     const sourceTable = lookup(rel.sourceTable);
     if (!sourceTable) continue;
-    const targetTable = lookup(rel.targetTable, sourceTable.schema);
-    if (!targetTable) continue;
-
     const sourceField = sourceTable.fields.find(
       (f) => f.name.toLowerCase() === rel.sourceColumn.toLowerCase(),
     );
+    const targetTable = lookup(rel.targetTable, sourceTable.schema);
+    if (!targetTable) {
+      // The column still says what it refers to, as the ones with a key of their own do
+      if (rel.foreignKey && sourceField && !sourceField.references) {
+        sourceField.isForeignKey = true;
+        sourceField.references = { table: rel.targetTable, field: rel.targetColumn, ...actionsOf(rel) };
+      }
+      continue;
+    }
+
     const targetField = targetTable.fields.find(
       (f) => f.name.toLowerCase() === rel.targetColumn.toLowerCase(),
     );
@@ -146,12 +160,12 @@ function resolveRelationships(
         field: targetField.name,
         ...actionsOf(rel),
       };
-    } else if (sourceField.references && lookup(sourceField.references.table, sourceTable.schema) === targetTable) {
+    } else if (!rel.foreignKey && sourceField.references && lookup(sourceField.references.table, sourceTable.schema) === targetTable) {
       // The same foreign key, stated twice: an ORM may give its actions on either side
       sourceField.references = { ...actionsOf(rel), ...sourceField.references };
     }
 
-    addRel(sourceTable, sourceField, targetTable, targetField, rel.cardinality);
+    addRel(sourceTable, sourceField, targetTable, targetField, rel);
   }
 
   // 2. From inline FK references on fields (fills in anything not already covered)

@@ -1,4 +1,5 @@
 import type { DBField, DBIndex, DBTable } from "../domain";
+import type { ReferentialActions } from "../parsing/types";
 
 /** The numbers of a type: `DECIMAL(10,2)` gives [10, 2]. */
 export function typeArguments(sqlType: string): number[] {
@@ -74,7 +75,7 @@ export function columnIndexes(table: DBTable): DBIndex[] {
 }
 
 /** The actions of a foreign key, those that the schema states only. */
-export function statedActions(field: DBField): { event: "onDelete" | "onUpdate"; action: string }[] {
+export function statedActions(field: { references?: ReferentialActions }): { event: "onDelete" | "onUpdate"; action: string }[] {
   return (["onDelete", "onUpdate"] as const).flatMap((event) => {
     const action = field.references?.[event];
     return action ? [{ event, action }] : [];

@@ -1,7 +1,8 @@
 import type { Diagram, DatabaseType, DBEnum } from "../domain";
 import type { ParsedColumn, ParsedRelationship, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
-import { optionActions } from "../parsing/referential-actions";
+import { foreignKeyPairs } from "../parsing/foreign-key";
+import { optionActions, referentialActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 import { inlineHelperFunctions } from "../parsing/inline-helpers";
 
@@ -12,6 +13,8 @@ interface DrizzleTable {
   tableName: string;
   columns: ParsedColumn[];
   indexes: { name: string; columns: string[]; unique: boolean }[];
+  /** Those declared after the columns, by the names of the variables and of their properties. */
+  foreignKeys: (ReferentialActions & { sourceColumns: string[]; targetVar: string; targetColumns: string[] })[];
 }
 
 interface ColumnRef extends ReferentialActions {
@@ -65,6 +68,14 @@ export function parseDrizzleSchema(content: string, name?: string): Diagram {
       onDelete: ref.onDelete,
       onUpdate: ref.onUpdate,
     });
+  }
+
+  // Foreign keys declared after the columns
+  for (const table of tables) {
+    for (const { sourceColumns, targetVar, targetColumns, ...actions } of table.foreignKeys) {
+      const target = tables.find((t) => t.variableName === targetVar) ?? table;
+      relationships.push(...foreignKeyPairs({ sourceTable: table.tableName, sourceColumns, targetTable: target.tableName, targetColumns, ...actions }));
+    }
   }
 
   // Extract explicit relations (`relations(...)`)
@@ -215,6 +226,7 @@ function extractDrizzleTables(
       tableName,
       columns,
       indexes: constraintResult.indexes,
+      foreignKeys: constraintResult.foreignKeys,
     });
   }
 
@@ -232,8 +244,9 @@ function extractTableConstraints(
   content: string,
   bodyEndIdx: number,
   columns: ParsedColumn[],
-): { indexes: { name: string; columns: string[]; unique: boolean }[] } {
-  const indexes: { name: string; columns: string[]; unique: boolean }[] = [];
+): Pick<DrizzleTable, "indexes" | "foreignKeys"> {
+  const indexes: DrizzleTable["indexes"] = [];
+  const foreignKeys: DrizzleTable["foreignKeys"] = [];
 
   // After column body `}`, there may be `)` then `, (paramName) => [`
   // bodyEndIdx points at the `}` itself, skip past it
@@ -241,7 +254,7 @@ function extractTableConstraints(
   const constraintStart = afterBody.match(
     /^\s*\)?\s*,\s*\(\s*\w+\s*\)\s*=>\s*\[/,
   );
-  if (!constraintStart) return { indexes };
+  if (!constraintStart) return { indexes, foreignKeys };
 
   // Find the bracket block [...] containing constraints
   const bracketPos = bodyEndIdx + constraintStart.index! + constraintStart[0].length - 1;
@@ -257,7 +270,7 @@ function extractTableConstraints(
       }
     }
   }
-  if (blockEnd === -1) return { indexes };
+  if (blockEnd === -1) return { indexes, foreignKeys };
 
   const constraintBlock = content.substring(bracketPos + 1, blockEnd);
 
@@ -302,7 +315,26 @@ function extractTableConstraints(
     indexes.push({ name: idxName, columns: colRefs, unique: false });
   }
 
-  return { indexes };
+  // Parse foreignKey({ columns: [t.a, t.b], foreignColumns: [other.a, other.b] }).onDelete("cascade")
+  for (const match of constraintBlock.matchAll(/\bforeignKey\s*\(/g)) {
+    const openIdx = match.index + match[0].length - 1;
+    const closeIdx = findClosingParen(constraintBlock, openIdx);
+    if (closeIdx === -1) continue;
+    const args = constraintBlock.slice(openIdx, closeIdx);
+    const listed = (key: string) => [...(new RegExp(String.raw`\b${key}\s*:\s*\[([^\]]*)\]`).exec(args)?.[1] ?? "").matchAll(/(\w+)\.(\w+)/g)];
+    const target = listed("foreignColumns");
+    if (target.length === 0) continue;
+    const { calls } = parseCallChain(constraintBlock, closeIdx + 1);
+    const stated = (name: string) => calls.find((c) => c.name === name)?.args;
+    foreignKeys.push({
+      sourceColumns: listed("columns").map((m) => m[2]!),
+      targetVar: target[0]![1]!,
+      targetColumns: target.map((m) => m[2]!),
+      ...referentialActions(stated("onDelete"), stated("onUpdate")),
+    });
+  }
+
+  return { indexes, foreignKeys };
 }
 
 // ── Modifier chains ───────────────────────────────────────────────

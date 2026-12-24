@@ -6,6 +6,7 @@ const exprParser = new Parser();
 import type { DatabaseType, DBCheck, DBEnum } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedIndex, ParsedRelationship, ReferentialActions } from "../../parsing/types";
 import { readEnumTypes } from "../../parsing/enum-types";
+import { foreignKeyPairs } from "../../parsing/foreign-key";
 import { referentialActions } from "../../parsing/referential-actions";
 import { addIndex } from "../add-index";
 import { droppedTables, parseWithRegex, takeChecks } from "./regex-dialect";
@@ -307,7 +308,7 @@ export function parseWithNodeSqlParser(
         if (!node) continue;
 
         if (node.type === "create" && node.keyword === "table") {
-          const table = parseCreateTable(node, dialect);
+          const table = parseCreateTable(node, dialect, relationships);
           if (table) {
             tables.push(table);
             // Extract inline FK relationships
@@ -438,7 +439,7 @@ function parseColumn(def: any, dialect: string): ParsedColumn {
   };
 }
 
-function parseCreateTable(node: any, dialect: string): ParsedTable | null {
+function parseCreateTable(node: any, dialect: string, relationships: ParsedRelationship[]): ParsedTable | null {
   const tableName = extractTableName(node.table?.[0]);
   const schema = extractSchema(node.table?.[0]);
   if (!tableName) return null;
@@ -481,17 +482,13 @@ function parseCreateTable(node: any, dialect: string): ParsedTable | null {
         (d: any) => extractRefColumnName(d) ?? d
       ) ?? [];
 
-      if (fkCols.length > 0 && refTable && refCols.length > 0) {
-        for (let i = 0; i < fkCols.length; i++) {
-          const col = columns.find((c) => c.name === fkCols[i]);
-          if (col) {
-            col.references = {
-              table: refTable,
-              column: refCols[i] ?? refCols[0],
-              ...extractActions(def.reference_definition),
-            };
-          }
-        }
+      if (fkCols.length > 1 && refTable) {
+        relationships.push(...foreignKeyPairs({
+          sourceTable: tableName, sourceColumns: fkCols, targetTable: refTable, targetColumns: refCols, ...extractActions(def.reference_definition),
+        }));
+      } else if (fkCols.length > 0 && refTable && refCols.length > 0) {
+        const col = columns.find((c) => c.name === fkCols[0]);
+        if (col) col.references = { table: refTable, column: refCols[0], ...extractActions(def.reference_definition) };
       }
     }
   }
@@ -547,11 +544,12 @@ function applyAlterTable(
           const refCols: string[] = def.reference_definition?.definition?.map(
             (d: any) => extractRefColumnName(d) ?? d
           ) ?? [];
-          names.forEach((sourceColumn, i) => {
-            if (refTable && refCols[i]) {
-              relationships.push({ sourceTable: tableName, sourceColumn, targetTable: refTable, targetColumn: refCols[i], ...extractActions(def.reference_definition) });
-            } else complete = false;
-          });
+          if (refTable) {
+            relationships.push(...foreignKeyPairs({
+              sourceTable: tableName, sourceColumns: names, targetTable: refTable, targetColumns: refCols, ...extractActions(def.reference_definition),
+            }));
+          }
+          if (names.length > 0 && (!refTable || refCols.length < names.length)) complete = false;
         } else if (kind.startsWith("primary key")) {
           const columns = table?.columns.filter((c) => names.includes(c.name)) ?? [];
           if (!names.length || columns.length < names.length) complete = false;

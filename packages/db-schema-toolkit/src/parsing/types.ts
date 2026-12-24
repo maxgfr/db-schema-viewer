@@ -50,6 +50,8 @@ export interface ParsedRelationship extends ReferentialActions {
   /** When true, this is an ORM-level relation (e.g. Drizzle `relations()`),
    *  not a DB-level FK constraint. The source field should NOT be marked as FK. */
   isOrmOnly?: boolean;
+  /** The same id on each pair of columns of a foreign key on several (see `foreignKeyPairs`). */
+  foreignKey?: string;
 }
 
 /** The result of any parser's first pass (before building the Diagram). */

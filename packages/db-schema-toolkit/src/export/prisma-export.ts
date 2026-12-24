@@ -1,6 +1,7 @@
-import type { Diagram, DBTable, DBField } from "../domain";
+import type { Diagram, DBField } from "../domain";
 import { toCamelCase } from "./case-utils";
-import { arrayDefault, arrayDimensions, baseType, castText, columnIndexes, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, statedActions, typeArguments } from "./column-utils";
+import { arrayDefault, arrayDimensions, baseType, castText, columnIndexes, isAutoIncrement, isEmptyArray, isGeneratedMarker, isUnsigned, typeArguments } from "./column-utils";
+import { foreignKeysOf, type ForeignKeyPairs } from "./foreign-keys";
 
 /**
  * Naively singularize a word (handles common English plural suffixes).
@@ -217,44 +218,10 @@ function buildFieldAttributes(field: DBField, compositePrimaryKey: boolean, uniq
   return attrs.length > 0 ? " " + attrs.join(" ") : "";
 }
 
-interface RelationInfo {
-  sourceTable: DBTable;
-  sourceField: DBField;
-  targetTable: DBTable;
-  targetField: DBField;
-  cardinality: string;
-  relationshipId: string;
-}
-
-/**
- * Gather all relationship info for a diagram.
- */
-function gatherRelations(diagram: Diagram): RelationInfo[] {
-  const result: RelationInfo[] = [];
-  const tablesById = new Map(diagram.tables.map((t) => [t.id, t]));
-  for (const rel of diagram.relationships) {
-    const sourceTable = tablesById.get(rel.sourceTableId);
-    const targetTable = tablesById.get(rel.targetTableId);
-    if (!sourceTable || !targetTable) continue;
-    const sourceField = sourceTable.fields.find((f) => f.id === rel.sourceFieldId);
-    const targetField = targetTable.fields.find((f) => f.id === rel.targetFieldId);
-    if (!sourceField || !targetField) continue;
-    result.push({
-      sourceTable,
-      sourceField,
-      targetTable,
-      targetField,
-      cardinality: rel.cardinality,
-      relationshipId: rel.id,
-    });
-  }
-  return result;
-}
-
 /**
  * Count how many relations exist between the same pair of tables (for disambiguation).
  */
-function countRelationsBetween(relations: RelationInfo[], tableA: string, tableB: string): number {
+function countRelationsBetween(relations: ForeignKeyPairs[], tableA: string, tableB: string): number {
   return relations.filter(
     (r) =>
       (r.sourceTable.id === tableA && r.targetTable.id === tableB) ||
@@ -274,9 +241,13 @@ function uniqueName(base: string, taken: Set<string>): string {
   return name;
 }
 
-/** Relation field name derived from the FK column: `author_id` -> `author`, `created_by` -> `createdByUser`. */
-function relationFieldBase(rel: RelationInfo): string {
-  const fkFieldCamel = toCamelCase(rel.sourceField.name);
+/**
+ * Relation field name derived from the FK column: `author_id` -> `author`, `created_by` -> `createdByUser`.
+ * Several columns have no such name in common: `orderLine`, as the model they refer to.
+ */
+function relationFieldBase(rel: ForeignKeyPairs): string {
+  if (rel.composite) return toCamelCase(singularize(rel.targetTable.name));
+  const fkFieldCamel = toCamelCase(rel.sourceFields[0]!.name);
   const stripped = fkFieldCamel.replace(/Id$/, "");
   if (stripped && stripped !== fkFieldCamel) return stripped;
   return `${fkFieldCamel}${toPascalCase(rel.targetTable.name)}`;
@@ -298,10 +269,10 @@ export function exportDiagramToPrisma(diagram: Diagram): string {
   lines.push('  url      = env("DATABASE_URL")');
   lines.push("}");
 
-  const allRelations = gatherRelations(diagram);
+  const allRelations = foreignKeysOf(diagram);
 
   // Name each relation's forward field once, so the reverse side can refer to it.
-  const forwardNames = new Map<RelationInfo, string>();
+  const forwardNames = new Map<ForeignKeyPairs, string>();
   const takenByTable = new Map<string, Set<string>>();
   for (const table of diagram.tables) {
     takenByTable.set(table.id, new Set(table.fields.map((f) => toCamelCase(f.name))));
@@ -340,23 +311,22 @@ export function exportDiagramToPrisma(diagram: Diagram): string {
     const outgoingRelations = allRelations.filter((r) => r.sourceTable.id === table.id);
     for (const rel of outgoingRelations) {
       const targetModelName = toPascalCase(rel.targetTable.name);
-      const fkFieldCamel = toCamelCase(rel.sourceField.name);
-      const targetFieldCamel = toCamelCase(rel.targetField.name);
+      const names = (fields: DBField[]) => fields.map((f) => toCamelCase(f.name)).join(", ");
       const relationFieldName = forwardNames.get(rel)!;
 
       const needsName = countRelationsBetween(allRelations, rel.sourceTable.id, rel.targetTable.id) > 1;
-      const relationAttrParts = [`fields: [${fkFieldCamel}]`, `references: [${targetFieldCamel}]`];
+      const relationAttrParts = [`fields: [${names(rel.sourceFields)}]`, `references: [${names(rel.targetFields)}]`];
       if (needsName) {
-        relationAttrParts.unshift(`"${rel.relationshipId}"`);
+        relationAttrParts.unshift(`"${rel.relationship.id}"`);
       }
-      for (const { event, action } of statedActions(rel.sourceField)) {
+      for (const { event, action } of rel.actions) {
         // Prisma refuses a schema with an action that its field or its database cannot take
-        if (action === "SET NULL" && !rel.sourceField.nullable) continue;
+        if (action === "SET NULL" && !rel.sourceFields.every((f) => f.nullable)) continue;
         if (action === "SET DEFAULT" && provider === "mysql") continue;
         relationAttrParts.push(`${event}: ${PRISMA_ACTIONS[action]}`);
       }
 
-      const nullable = rel.sourceField.nullable ? "?" : "";
+      const nullable = rel.sourceFields.some((f) => f.nullable) ? "?" : "";
       lines.push(`  ${relationFieldName} ${targetModelName}${nullable} @relation(${relationAttrParts.join(", ")})`);
     }
 
@@ -365,13 +335,13 @@ export function exportDiagramToPrisma(diagram: Diagram): string {
     for (const rel of incomingRelations) {
       const sourceModelName = toPascalCase(rel.sourceTable.name);
       const needsName = countRelationsBetween(allRelations, rel.sourceTable.id, rel.targetTable.id) > 1;
-      const nameAttr = needsName ? `("${rel.relationshipId}")` : "";
+      const nameAttr = needsName ? `("${rel.relationship.id}")` : "";
       // With several relations to the same table, qualify by the forward field: messagesAsSender.
       const qualifier = needsName
         ? `As${forwardNames.get(rel)!.charAt(0).toUpperCase()}${forwardNames.get(rel)!.slice(1)}`
         : "";
 
-      if (rel.cardinality === "one-to-one") {
+      if (rel.relationship.cardinality === "one-to-one") {
         // Singular: use the singularized model name in camelCase
         const base = sourceModelName.charAt(0).toLowerCase() + sourceModelName.slice(1) + qualifier;
         const reverseFieldName = uniqueName(base, taken);

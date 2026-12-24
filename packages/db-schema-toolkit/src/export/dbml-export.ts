@@ -1,6 +1,7 @@
-import type { DBEnum, Diagram } from "../domain";
+import type { DBEnum, DBField, Diagram } from "../domain";
 import { enumOfType, withoutCast } from "../parsing/enum-types";
-import { isGeneratedMarker, statedActions } from "./column-utils";
+import { isGeneratedMarker } from "./column-utils";
+import { foreignKeysOf } from "./foreign-keys";
 
 /**
  * Export a Diagram to DBML (Database Markup Language) format.
@@ -60,17 +61,10 @@ export function exportDiagramToDBML(diagram: Diagram): string {
   }
 
   // Relationships as standalone Ref lines
-  const tablesById = new Map(diagram.tables.map((t) => [t.id, t]));
-  for (const rel of diagram.relationships) {
-    const srcTable = tablesById.get(rel.sourceTableId);
-    const tgtTable = tablesById.get(rel.targetTableId);
-    if (!srcTable || !tgtTable) continue;
+  for (const key of foreignKeysOf(diagram)) {
+    const { relationship: rel, sourceTable: srcTable, targetTable: tgtTable } = key;
     // Views are commented out, so a Ref to one would point at an unknown table.
     if (srcTable.isView || tgtTable.isView) continue;
-
-    const srcField = srcTable.fields.find((f) => f.id === rel.sourceFieldId);
-    const tgtField = tgtTable.fields.find((f) => f.id === rel.targetFieldId);
-    if (!srcField || !tgtField) continue;
 
     // In DBML: source (FK side) > target (PK side) for many-to-one / one-to-many
     let symbol: string;
@@ -88,9 +82,10 @@ export function exportDiagramToDBML(diagram: Diagram): string {
         symbol = ">";
     }
 
-    const actions = statedActions(srcField).map(({ event, action }) => `${event === "onDelete" ? "delete" : "update"}: ${action.toLowerCase()}`);
+    const columns = (fields: DBField[]) => key.composite ? `(${fields.map((f) => f.name).join(", ")})` : fields[0]!.name;
+    const actions = key.actions.map(({ event, action }) => `${event === "onDelete" ? "delete" : "update"}: ${action.toLowerCase()}`);
     lines.push(
-      `Ref: ${srcTable.name}.${srcField.name} ${symbol} ${tgtTable.name}.${tgtField.name}${actions.length > 0 ? ` [${actions.join(", ")}]` : ""}`,
+      `Ref: ${srcTable.name}.${columns(key.sourceFields)} ${symbol} ${tgtTable.name}.${columns(key.targetFields)}${actions.length > 0 ? ` [${actions.join(", ")}]` : ""}`,
     );
   }
 

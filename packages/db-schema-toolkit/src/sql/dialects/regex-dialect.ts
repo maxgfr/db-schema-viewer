@@ -1,5 +1,6 @@
 import type { DatabaseType, DBCheck } from "../../domain";
 import type { ParseResult, ParsedTable, ParsedColumn, ParsedRelationship } from "../../parsing/types";
+import { foreignKeyPairs } from "../../parsing/foreign-key";
 import { sqlActions } from "../../parsing/referential-actions";
 import { addIndex } from "../add-index";
 
@@ -7,6 +8,9 @@ import { addIndex } from "../add-index";
 const IDENT = String.raw`(?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|'[^']+'|\w+)`;
 // Dotted, optionally quoted, qualified name such as `my-project.ds.t` or warehouse.public.events.
 const QUALIFIED = String.raw`${IDENT}(?:\s*\.\s*${IDENT})*`;
+
+// The columns of a foreign key and what it refers to
+const FOREIGN_KEY = String.raw`FOREIGN\s+KEY\s*\(\s*(${IDENT}(?:\s*,\s*${IDENT})*)\s*\)\s*REFERENCES\s+(${QUALIFIED})\s*\(\s*(${IDENT}(?:\s*,\s*${IDENT})*)\s*\)`;
 
 const DROP_TABLES = new RegExp(
   String.raw`^DROP\s+(?:TEMPORARY\s+|EXTERNAL\s+|MATERIALIZED\s+)?(?:TABLE|VIEW)\s+(?:IF\s+EXISTS\s+)?(${QUALIFIED}(?:\s*,\s*${QUALIFIED})*)`,
@@ -66,21 +70,25 @@ export function parseWithRegex(sql: string, _dbType: DatabaseType): ParseResult 
 
   // ALTER TABLE FK
   const alterFKRegex = new RegExp(
-    String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(${QUALIFIED})\s+ADD\s+(?:CONSTRAINT\s+${IDENT}\s+)?FOREIGN\s+KEY\s*\(\s*(${IDENT})\s*\)\s*REFERENCES\s+(${QUALIFIED})\s*\(\s*(${IDENT})\s*\)`,
+    String.raw`ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(${QUALIFIED})\s+ADD\s+(?:CONSTRAINT\s+${IDENT}\s+)?${FOREIGN_KEY}`,
     "gi",
   );
 
   while ((match = alterFKRegex.exec(sql)) !== null) {
-    relationships.push({
+    relationships.push(...foreignKeyPairs({
       sourceTable: splitQualifiedName(match[1]!).name,
-      sourceColumn: unquote(match[2]!),
+      sourceColumns: columnList(match[2]!),
       targetTable: splitQualifiedName(match[3]!).name,
-      targetColumn: unquote(match[4]!),
+      targetColumns: columnList(match[4]!),
       ...sqlActions(sql.slice(alterFKRegex.lastIndex)),
-    });
+    }));
   }
 
   return { tables, relationships };
+}
+
+function columnList(written: string): string[] {
+  return written.match(new RegExp(IDENT, "g"))!.map(unquote);
 }
 
 function unquote(ident: string): string {
@@ -380,20 +388,17 @@ function applyTableKeys(table: ParsedTable, body: string): void {
 
 function parseInlineFK(body: string, tableName: string): ParsedRelationship[] {
   const relationships: ParsedRelationship[] = [];
-  const fkRegex = new RegExp(
-    String.raw`FOREIGN\s+KEY\s*\(\s*(${IDENT})\s*\)\s*REFERENCES\s+(${QUALIFIED})\s*\(\s*(${IDENT})\s*\)`,
-    "gi",
-  );
+  const fkRegex = new RegExp(FOREIGN_KEY, "gi");
 
   let match;
   while ((match = fkRegex.exec(body)) !== null) {
-    relationships.push({
+    relationships.push(...foreignKeyPairs({
       sourceTable: tableName,
-      sourceColumn: unquote(match[1]!),
+      sourceColumns: columnList(match[1]!),
       targetTable: splitQualifiedName(match[2]!).name,
-      targetColumn: unquote(match[3]!),
+      targetColumns: columnList(match[3]!),
       ...sqlActions(body.slice(fkRegex.lastIndex)),
-    });
+    }));
   }
 
   return relationships;

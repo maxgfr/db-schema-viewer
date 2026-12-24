@@ -2,6 +2,7 @@ import type { Diagram, Cardinality, DBEnum } from "../domain";
 import type { ParsedColumn, ParsedIndex, ParsedRelationship, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
 import { optionActions } from "../parsing/referential-actions";
+import { generateId } from "../utils";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 
 interface DBMLColumn {
@@ -39,6 +40,8 @@ interface DBMLRef extends ReferentialActions {
   targetTable: string;
   targetColumn: string;
   type: ">" | "<" | "-" | "<>";
+  /** The same on each pair of columns of `x.(a, b) > y.(a, b)`. */
+  foreignKey?: string;
 }
 
 /** `[schema.]table.column` endpoint of a ref. */
@@ -54,6 +57,9 @@ type TableResolver = (name: string, schema?: string) => string;
 const REF_OP = String.raw`([><\-]|<>)`;
 /** `[schema.]table.column`: captures schema (optional), table, column. */
 const REF_ENDPOINT = String.raw`(?:(\w+)\.)?(\w+)\.(\w+)`;
+
+/** The same, or with several columns: `[schema.]table.(a, b)`. */
+const REF_ENDPOINTS = String.raw`(?:(\w+)\.)?(\w+)\.(\w+|\(\s*\w+(?:\s*,\s*\w+)*\s*\))`;
 
 /**
  * Parse a DBML (Database Markup Language) schema into a Diagram.
@@ -352,13 +358,22 @@ function parseAttributes(attrsStr: string): ParsedAttributes {
 function extractStandaloneRefs(content: string): DBMLRef[] {
   const refs: DBMLRef[] = [];
 
-  const refPair = String.raw`${REF_ENDPOINT}\s*${REF_OP}\s*${REF_ENDPOINT}`;
-  const toRef = (m: RegExpExecArray): DBMLRef =>
-    normalizeRef(
-      { schema: m[1] || undefined, table: m[2]!, column: m[3]! },
-      m[4] as DBMLRef["type"],
-      { schema: m[5] || undefined, table: m[6]!, column: m[7]! },
-    );
+  const refPair = String.raw`${REF_ENDPOINTS}\s*${REF_OP}\s*${REF_ENDPOINTS}`;
+  const toRefs = (m: RegExpExecArray, actions: ReferentialActions): DBMLRef[] => {
+    const left = m[3]!.match(/\w+/g)!;
+    const right = m[7]!.match(/\w+/g)!;
+    if (left.length !== right.length) return [];
+    const foreignKey = left.length > 1 ? generateId() : undefined;
+    return left.map((column, i) => ({
+      ...normalizeRef(
+        { schema: m[1] || undefined, table: m[2]!, column },
+        m[4] as DBMLRef["type"],
+        { schema: m[5] || undefined, table: m[6]!, column: right[i]! },
+      ),
+      ...actions,
+      foreignKey,
+    }));
+  };
 
   // Ref: / Ref name:
   const refLineRegex = new RegExp(
@@ -372,7 +387,7 @@ function extractStandaloneRefs(content: string): DBMLRef[] {
 
   let match;
   while ((match = refLineRegex.exec(content)) !== null) {
-    refs.push({ ...toRef(match), ...actionsAfter(content, refLineRegex.lastIndex) });
+    refs.push(...toRefs(match, actionsAfter(content, refLineRegex.lastIndex)));
   }
 
   // Ref blocks: Ref name { ... }
@@ -383,7 +398,7 @@ function extractStandaloneRefs(content: string): DBMLRef[] {
     const innerRefRegex = new RegExp(refPair, "g");
     let innerMatch;
     while ((innerMatch = innerRefRegex.exec(body)) !== null) {
-      refs.push({ ...toRef(innerMatch), ...actionsAfter(body, innerRefRegex.lastIndex) });
+      refs.push(...toRefs(innerMatch, actionsAfter(body, innerRefRegex.lastIndex)));
     }
   }
 
@@ -479,7 +494,7 @@ function deduplicateRefs(
   for (const ref of allRefs) {
     const src = resolveTable(ref.sourceTable, ref.sourceSchema);
     const tgt = resolveTable(ref.targetTable, ref.targetSchema);
-    const key = `${src.toLowerCase()}.${ref.sourceColumn.toLowerCase()}-${tgt.toLowerCase()}.${ref.targetColumn.toLowerCase()}`;
+    const key = `${src.toLowerCase()}.${ref.sourceColumn.toLowerCase()}-${tgt.toLowerCase()}.${ref.targetColumn.toLowerCase()}${ref.foreignKey ? `|${ref.foreignKey}` : ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -491,6 +506,7 @@ function deduplicateRefs(
       cardinality: refTypeToCardinality(ref.type),
       onDelete: ref.onDelete,
       onUpdate: ref.onUpdate,
+      foreignKey: ref.foreignKey,
     });
   }
 

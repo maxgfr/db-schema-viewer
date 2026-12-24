@@ -1,6 +1,7 @@
 import type { Diagram, DBTable, DBField, DatabaseType } from "../domain";
 import { enumOfType, withoutCast } from "../parsing/enum-types";
-import { arrayDefault, arrayDimensions, baseType, elementType, enumValues, isGeneratedMarker, isIntegerType, isUnsigned } from "../export/column-utils";
+import { arrayDefault, arrayDimensions, baseType, elementType, enumValues, isGeneratedMarker, isIntegerType, isUnsigned, statedActions } from "../export/column-utils";
+import { foreignKeysOf, type ForeignKeyPairs } from "../export/foreign-keys";
 import { checkExpression } from "./checks";
 
 const TYPE_MAP: Record<string, Partial<Record<DatabaseType, string>>> = {
@@ -181,20 +182,24 @@ function qualifiedName(table: Pick<DBTable, "name" | "schema">, targetDb: Databa
 }
 
 interface ResolvedFK {
-  field: DBField;
+  fieldNames: string[];
   targetTable: DBTable | undefined;
   targetTableName: string;
-  targetFieldName: string;
+  targetFieldNames: string[];
+  actions: ReturnType<typeof statedActions>;
 }
 
 /**
  * Resolve each FK column of a table to its referenced table, preferring the
  * diagram relationship (exact table identity) over the field's `references`
- * name, then a same-schema table, then any table with that name.
+ * name, then a same-schema table, then any table with that name. The foreign
+ * keys on several columns come after them.
  */
 interface DiagramIndex {
   tablesById: Map<string, DBTable>;
   relationshipBySourceField: Map<string, Diagram["relationships"][number]>;
+  /** By the id of the table that has them. */
+  compositeKeys: Map<string, ForeignKeyPairs[]>;
 }
 
 const diagramIndexes = new WeakMap<Diagram, DiagramIndex>();
@@ -204,11 +209,16 @@ function indexDiagram(diagram: Diagram): DiagramIndex {
   let index = diagramIndexes.get(diagram);
   if (!index) {
     const relationshipBySourceField = new Map<string, Diagram["relationships"][number]>();
+    const compositeKeys = new Map<string, ForeignKeyPairs[]>();
+    const composite = foreignKeysOf(diagram).filter((key) => key.composite);
+    for (const key of composite) compositeKeys.set(key.sourceTable.id, [...(compositeKeys.get(key.sourceTable.id) ?? []), key]);
+    const ids = new Set(composite.map((key) => key.relationship.foreignKey!.id));
     for (const rel of diagram.relationships) {
+      if (rel.foreignKey && ids.has(rel.foreignKey.id)) continue;
       const key = `${rel.sourceTableId}\u0000${rel.sourceFieldId}`;
       if (!relationshipBySourceField.has(key)) relationshipBySourceField.set(key, rel);
     }
-    index = { tablesById: new Map(diagram.tables.map((t) => [t.id, t])), relationshipBySourceField };
+    index = { tablesById: new Map(diagram.tables.map((t) => [t.id, t])), relationshipBySourceField, compositeKeys };
     diagramIndexes.set(diagram, index);
   }
   return index;
@@ -216,10 +226,12 @@ function indexDiagram(diagram: Diagram): DiagramIndex {
 
 function resolveForeignKeys(table: DBTable, diagram: Diagram): ResolvedFK[] {
   const result: ResolvedFK[] = [];
-  const { tablesById, relationshipBySourceField } = indexDiagram(diagram);
+  const { tablesById, relationshipBySourceField, compositeKeys } = indexDiagram(diagram);
+  const composite = compositeKeys.get(table.id) ?? [];
   for (const field of table.fields) {
     if (!field.references) continue;
     const rel = relationshipBySourceField.get(`${table.id}\u0000${field.id}`);
+    if (!rel && composite.some((key) => key.sourceFields.includes(field))) continue;
     let targetTable = rel ? tablesById.get(rel.targetTableId) : undefined;
     let targetFieldName = field.references.field;
     if (targetTable && rel) {
@@ -232,24 +244,35 @@ function resolveForeignKeys(table: DBTable, diagram: Diagram): ResolvedFK[] {
       targetTable = candidates.find((t) => t.schema === table.schema) ?? candidates[0];
     }
     result.push({
-      field,
+      fieldNames: [field.name],
       targetTable,
       targetTableName: field.references.table,
-      targetFieldName,
+      targetFieldNames: [targetFieldName],
+      actions: statedActions(field),
+    });
+  }
+  for (const { sourceFields, targetTable, targetFields, actions } of composite) {
+    result.push({
+      fieldNames: sourceFields.map((f) => f.name),
+      targetTable,
+      targetTableName: targetTable.name,
+      targetFieldNames: targetFields.map((f) => f.name),
+      actions,
     });
   }
   return result;
 }
 
-function referenceClause(fk: ResolvedFK, targetDb: DatabaseType): string {
+/** `FOREIGN KEY (a, b) REFERENCES t (a, b)`, with its actions. */
+function foreignKeyClause(fk: ResolvedFK, targetDb: DatabaseType): string {
+  const columns = (names: string[]) => names.map((name) => quoteIdentifier(name, targetDb)).join(", ");
   const refTable = fk.targetTable
     ? qualifiedName(fk.targetTable, targetDb)
     : quoteIdentifier(fk.targetTableName, targetDb);
-  const { onDelete, onUpdate } = fk.field.references ?? {};
   // BigQuery doesn't support ON DELETE/UPDATE actions
   const actions = targetDb === "bigquery" ? ""
-    : `${onDelete ? ` ON DELETE ${onDelete}` : ""}${onUpdate ? ` ON UPDATE ${onUpdate}` : ""}`;
-  return `REFERENCES ${refTable} (${quoteIdentifier(fk.targetFieldName, targetDb)})${actions}`;
+    : fk.actions.map(({ event, action }) => ` ON ${event === "onDelete" ? "DELETE" : "UPDATE"} ${action}`).join("");
+  return `FOREIGN KEY (${columns(fk.fieldNames)}) REFERENCES ${refTable} (${columns(fk.targetFieldNames)})${actions}`;
 }
 
 function columnType(field: DBField, targetDb: DatabaseType): string {
@@ -349,9 +372,7 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
   // SQLite cannot add constraints with ALTER TABLE: declare FKs inline.
   if (targetDb === "sqlite") {
     for (const fk of resolveForeignKeys(table, diagram)) {
-      fieldDefs.push(
-        `  FOREIGN KEY (${quoteIdentifier(fk.field.name, targetDb)}) ${referenceClause(fk, targetDb)}`
-      );
+      fieldDefs.push(`  ${foreignKeyClause(fk, targetDb)}`);
     }
   }
 
@@ -363,9 +384,17 @@ function generateCreateTable(table: DBTable, diagram: Diagram, targetDb: Databas
 
 function generateFKs(table: DBTable, diagram: Diagram, targetDb: DatabaseType): string[] {
   if (targetDb === "sqlite") return [];
+  const taken = new Set<string>();
   return resolveForeignKeys(table, diagram).map((fk) => {
-    const constraint = quoteIdentifier(`fk_${table.name}_${fk.field.name}`, targetDb);
-    return `ALTER TABLE ${qualifiedName(table, targetDb)} ADD CONSTRAINT ${constraint} FOREIGN KEY (${quoteIdentifier(fk.field.name, targetDb)}) ${referenceClause(fk, targetDb)};`;
+    const base = `fk_${table.name}_${fk.fieldNames.join("_")}`;
+    let name = base;
+    if (fk.fieldNames.length > 1) {
+      // Several names make a long one: MySQL refuses more than 64 characters, PostgreSQL cuts at 63
+      name = base.slice(0, 60);
+      for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base.slice(0, 60)}_${n}`;
+    }
+    taken.add(name.toLowerCase());
+    return `ALTER TABLE ${qualifiedName(table, targetDb)} ADD CONSTRAINT ${quoteIdentifier(name, targetDb)} ${foreignKeyClause(fk, targetDb)};`;
   });
 }
 

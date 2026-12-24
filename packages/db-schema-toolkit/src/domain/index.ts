@@ -101,6 +101,17 @@ export const DBRelationship = z.object({
   targetTableId: z.string(),
   targetFieldId: z.string(),
   cardinality: Cardinality,
+  /**
+   * The same id on each pair of columns of a foreign key on several, with the actions of that key:
+   * a column can be in two keys. Absent for a key on one column, and in what was saved before.
+   */
+  foreignKey: z
+    .object({
+      id: z.string(),
+      onDelete: ReferentialAction.optional(),
+      onUpdate: ReferentialAction.optional(),
+    })
+    .optional(),
 });
 export type DBRelationship = z.infer<typeof DBRelationship>;
 

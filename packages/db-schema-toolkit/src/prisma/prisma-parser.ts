@@ -1,6 +1,7 @@
 import type { Diagram, DatabaseType } from "../domain";
 import type { ParsedColumn, ParsedRelationship, ParsedIndex, ReferentialActions } from "../parsing/types";
 import { buildDiagram } from "../parsing/build-diagram";
+import { foreignKeyPairs } from "../parsing/foreign-key";
 import { optionActions } from "../parsing/referential-actions";
 import { extractBraceBlock } from "../parsing/extract-brace-block";
 
@@ -259,25 +260,21 @@ function resolveRelationships(models: PrismaModel[]): ParsedRelationship[] {
       if (!targetModel) continue;
       const targetTableName = targetModel.dbName || targetModel.name;
 
-      relation.fields.forEach((fieldName, i) => {
-        const referenceName = relation.references[i];
-        if (referenceName === undefined) return;
+      const pairs = relation.fields.flatMap((fieldName, i) => {
         const field = model.fields.find((f) => f.name === fieldName);
-        const targetField = targetModel.fields.find((f) => f.name === referenceName);
-        if (!field || !targetField) return;
-
-        coveredFields.add(field.name);
-        relationships.push({
-          sourceTable: sourceTableName,
-          sourceColumn: field.map || field.name,
-          targetTable: targetTableName,
-          targetColumn: targetField.map || targetField.name,
-          cardinality:
-            field.isUnique && relation.fields.length === 1 ? "one-to-one" : "one-to-many",
-          onDelete: relation.onDelete,
-          onUpdate: relation.onUpdate,
-        });
+        const targetField = targetModel.fields.find((f) => f.name === relation.references[i]);
+        return field && targetField ? [{ field, targetField }] : [];
       });
+      for (const { field } of pairs) coveredFields.add(field.name);
+      relationships.push(...foreignKeyPairs({
+        sourceTable: sourceTableName,
+        sourceColumns: pairs.map(({ field }) => field.map || field.name),
+        targetTable: targetTableName,
+        targetColumns: pairs.map(({ targetField }) => targetField.map || targetField.name),
+        cardinality: pairs[0]?.field.isUnique && relation.fields.length === 1 ? "one-to-one" : "one-to-many",
+        onDelete: relation.onDelete,
+        onUpdate: relation.onUpdate,
+      }));
     }
 
     // 2. Fallback convention: field ending with Id (e.g., authorId) references Author model
