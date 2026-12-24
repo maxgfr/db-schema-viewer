@@ -314,3 +314,18 @@ describe("tables of the same name in two schemas", () => {
     expect(keys(diagram)).toEqual(["auth.sessions.x -> auth.users", "auth.sessions.y -> auth.users"]);
   });
 });
+
+describe("names written in two cases", () => {
+  it("reads the keys that name a column in another case than the column", () => {
+    const diagram = parseSQLWithType(`
+      CREATE TABLE Users (Id INT NOT NULL, PRIMARY KEY (id));
+      CREATE TABLE Orders (Id INT NOT NULL PRIMARY KEY, UserId INT, FOREIGN KEY (userid) REFERENCES Users (id));
+      CREATE TABLE Notes (Id INT NOT NULL);
+      ALTER TABLE Notes ADD PRIMARY KEY (id);
+    `, "mysql");
+    expect(field(diagram, "Users", "Id")?.primaryKey).toBe(true);
+    expect(field(diagram, "Orders", "UserId")?.references).toMatchObject({ table: "Users", field: "id" });
+    expect(diagram.relationships).toHaveLength(1);
+    expect(field(diagram, "Notes", "Id")?.primaryKey).toBe(true);
+  });
+});

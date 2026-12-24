@@ -359,6 +359,11 @@ function findTable(tables: ParsedTable[], name: string, schema?: string): Parsed
   return inSchema.find((t) => t.name === name) ?? inSchema.find((t) => t.name.toLowerCase() === name.toLowerCase());
 }
 
+/** The column that a key or an ALTER TABLE names, compared as the names of the tables are. */
+function findColumn(columns: ParsedColumn[], name: string): ParsedColumn | undefined {
+  return columns.find((c) => c.name === name) ?? columns.find((c) => c.name.toLowerCase() === String(name).toLowerCase());
+}
+
 /** Takes a table away, with the foreign keys from it and to it. */
 function dropTable(table: ParsedTable | undefined, tables: ParsedTable[], relationships: ParsedRelationship[]): void {
   // A dump starts by dropping the tables that it is about to create
@@ -485,18 +490,16 @@ function parseCreateTable(node: any, dialect: string, relationships: ParsedRelat
           sourceTable: qualified({ name: tableName, schema }), sourceColumns: fkCols, targetTable: refTable, targetColumns: refCols, ...extractActions(def.reference_definition),
         }));
       } else if (fkCols.length > 0 && refTable && refCols.length > 0) {
-        const col = columns.find((c) => c.name === fkCols[0]);
+        const col = findColumn(columns, fkCols[0]);
         if (col) col.references = { table: refTable, column: refCols[0], ...extractActions(def.reference_definition) };
       }
     }
   }
 
   // Apply primary key from constraint
-  for (const col of columns) {
-    if (primaryKeyColumns.includes(col.name)) {
-      col.primaryKey = true;
-      col.nullable = false;
-    }
+  for (const name of primaryKeyColumns) {
+    const col = findColumn(columns, name);
+    if (col) { col.primaryKey = true; col.nullable = false; }
   }
 
   const table: ParsedTable = { name: tableName, schema, columns, indexes: [], isView: false };
@@ -524,12 +527,12 @@ function applyAlterTable(
         col.references = inlineRef;
         relationships.push(...inlineRelationships({ ...table, columns: [col] }));
       }
-      const existing = table.columns.find((c) => c.name === col.name);
+      const existing = expr.action === "modify" ? findColumn(table.columns, col.name) : table.columns.find((c) => c.name === col.name);
       if (existing) Object.assign(existing, { type: col.type, nullable: col.nullable, default: col.default });
       else table.columns.push(col);
     } else if (expr.resource === "column" && expr.action === "alter" && expr.nullable) {
       const name = extractColumnName(expr);
-      const col = table?.columns.find((c) => c.name === name);
+      const col = table && findColumn(table.columns, name);
       if (col) col.nullable = expr.nullable.action === "drop";
       else complete = false;
     } else if (expr.resource === "constraint" && expr.action === "add") {
@@ -549,7 +552,7 @@ function applyAlterTable(
           }
           if (names.length > 0 && (!refTable || refCols.length < names.length)) complete = false;
         } else if (kind.startsWith("primary key")) {
-          const columns = table?.columns.filter((c) => names.includes(c.name)) ?? [];
+          const columns = names.flatMap((name) => (table && findColumn(table.columns, name)) ?? []);
           if (!names.length || columns.length < names.length) complete = false;
           for (const col of columns) { col.primaryKey = true; col.nullable = false; }
         } else if (kind.startsWith("unique") && !addIndex(table, def.constraint ?? def.index, names, true)) {
