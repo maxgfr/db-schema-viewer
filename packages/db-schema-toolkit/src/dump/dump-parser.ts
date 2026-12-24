@@ -526,6 +526,9 @@ function parseValue(val: string): string | number | boolean | null {
   // Integers beyond Number.MAX_SAFE_INTEGER would lose precision.
   if (/^[+-]?\d+$/.test(val) && !Number.isSafeInteger(Number(val))) return val;
 
+  // How a dump writes binary data
+  if (/^0x/i.test(val)) return val;
+
   const num = Number(val);
   if (!isNaN(num) && val.trim() !== "") return num;
 

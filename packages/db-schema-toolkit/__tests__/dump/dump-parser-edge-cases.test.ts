@@ -124,4 +124,8 @@ describe("parseSQLDump keeps all that a dump has", () => {
     const [table] = parseSQLDump("INSERT INTO t (a) VALUES (1); INSERT INTO t (a, b) VALUES (2, 'x');");
     expect(table).toEqual({ name: "t", columns: ["a", "b"], rows: [{ a: 1, b: null }, { a: 2, b: "x" }] });
   });
+  it("keeps binary values written in hexadecimal as they are", () => {
+    const [table] = parseSQLDump("INSERT INTO t (id, data) VALUES (1, 0x1A2B3C4D5E6F708192A3B4C5D6E7F809);");
+    expect(table!.rows[0]!.data).toBe("0x1A2B3C4D5E6F708192A3B4C5D6E7F809");
+  });
 });
