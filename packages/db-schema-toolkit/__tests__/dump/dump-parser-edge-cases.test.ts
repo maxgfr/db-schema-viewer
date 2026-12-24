@@ -128,4 +128,8 @@ describe("parseSQLDump keeps all that a dump has", () => {
     const [table] = parseSQLDump("INSERT INTO t (id, data) VALUES (1, 0x1A2B3C4D5E6F708192A3B4C5D6E7F809);");
     expect(table!.rows[0]!.data).toBe("0x1A2B3C4D5E6F708192A3B4C5D6E7F809");
   });
+  it("reads the row after an empty # comment", () => {
+    const [table] = parseSQLDump("#\n# Dump of table t\n#\nINSERT INTO t (id) VALUES (1);\nINSERT INTO t (id) VALUES (2);");
+    expect(table!.rows).toEqual([{ id: 1 }, { id: 2 }]);
+  });
 });

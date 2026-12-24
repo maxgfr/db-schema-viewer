@@ -161,7 +161,7 @@ class Lexer {
       if (char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f" || char === "\v") {
         this.pos++;
       } else if ((char === "-" && sql[this.pos + 1] === "-") || (char === "#" && (this.pos === 0 || sql[this.pos - 1] === "\n"))) {
-        const newline = sql.indexOf("\n", this.pos + 2);
+        const newline = sql.indexOf("\n", this.pos + 1);
         this.pos = newline === -1 ? sql.length : newline + 1;
       } else if (char === "/" && sql[this.pos + 1] === "*") {
         const close = sql.indexOf("*/", this.pos + 2);
