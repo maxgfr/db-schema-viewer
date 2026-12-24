@@ -25,7 +25,8 @@ const allTranslations: Record<Locale, Record<string, string>> = { en, fr, de, it
 
 let globalLocale: Locale = "en";
 
-function detectLocale(): Locale {
+/** The language picked on this device, else English: the browser's own is not followed. */
+function storedLocale(): Locale {
   if (typeof window === "undefined") return "en";
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -41,9 +42,6 @@ function detectLocale(): Locale {
     )
       return stored;
   } catch {}
-  const validLocales: Locale[] = ["en", "fr", "de", "it", "es", "zh", "ja", "ru"];
-  const browserLang = navigator.language.split("-")[0];
-  if (validLocales.includes(browserLang as Locale)) return browserLang as Locale;
   return "en";
 }
 
@@ -91,8 +89,8 @@ export function useTranslation() {
   return ctx;
 }
 
-// Detect locale once at module level to avoid flash of wrong language
-const initialLocale: Locale = typeof window !== "undefined" ? detectLocale() : "en";
+// Read once at module level to avoid flash of wrong language
+const initialLocale: Locale = typeof window !== "undefined" ? storedLocale() : "en";
 globalLocale = initialLocale;
 
 export function I18nProvider({ children }: { children: ReactNode }) {

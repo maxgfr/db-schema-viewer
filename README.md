@@ -138,7 +138,7 @@ Weighted pattern matching detects the database type from SQL syntax:
 ### i18n
 - English, French, German, Italian, Spanish, Chinese, Japanese and Russian
 - Language toggle in the editor toolbar (Globe icon)
-- Browser language auto-detection with localStorage persistence
+- English until another language is picked; the choice is kept in localStorage
 - 400+ translation keys covering all UI surfaces
 
 ---
