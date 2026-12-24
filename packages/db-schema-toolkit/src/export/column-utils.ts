@@ -74,6 +74,11 @@ export const SQL_VALUE = new RegExp([
   String.raw`^array\s*\[`,
 ].join("|"), "i");
 
+/** The SQL in the `dbgenerated("…")` of a Prisma schema. */
+export function generatedSql(value: string): string | undefined {
+  return unquoted(/^dbgenerated\((.*)\)$/s.exec(value)?.[1] ?? "");
+}
+
 /** The text that Prisma writes between double quotes. */
 function unquoted(value: string): string | undefined {
   return /^"((?:[^"\\]|\\.)*)"$/s.exec(value)?.[1]!.replace(/\\(.)/gs, (_, char: string) => char === "n" ? "\n" : char === "t" ? "\t" : char);
@@ -86,7 +91,7 @@ export function readDefault(field: DBField): { text: string } | { sql: string } 
   if (!value || /^null$/i.test(value)) return undefined;
   const cast = castText(value);
   if (cast !== undefined) return { text: cast };
-  const generated = unquoted(/^dbgenerated\((.*)\)$/s.exec(value)?.[1] ?? "");
+  const generated = generatedSql(value);
   if (generated !== undefined) return { sql: generated };
   if (SQL_VALUE.test(value) || isNumericOrBoolean(field.type)) return { sql: value };
   // Prisma keeps its own quotes; SQL sources keep '' for a quote

@@ -1,6 +1,6 @@
 import type { Diagram, DBTable, DBField, DatabaseType } from "../domain";
 import { enumOfType, withoutCast } from "../parsing/enum-types";
-import { arrayDefault, arrayDimensions, baseType, elementType, enumValues, isGeneratedMarker, isIntegerType, isNumericOrBoolean, isUnsigned, SQL_VALUE, statedActions } from "../export/column-utils";
+import { arrayDefault, arrayDimensions, baseType, elementType, enumValues, generatedSql, isGeneratedMarker, isIntegerType, isNumericOrBoolean, isUnsigned, SQL_VALUE, statedActions } from "../export/column-utils";
 import { foreignKeysOf, type ForeignKeyPairs } from "../export/foreign-keys";
 import { checkExpression } from "./checks";
 
@@ -147,7 +147,7 @@ function defaultValue(field: DBField, targetDb: DatabaseType): string | undefine
     // Written as another type elsewhere: the text '{a,b}' means nothing there
     return POSTGRES_FAMILY.includes(targetDb) || targetDb === "generic" ? arrayDefault(field) : undefined;
   }
-  const value = field.default;
+  const value = generatedSql(field.default?.trim() ?? "") ?? field.default;
   if (value === undefined || SQL_VALUE.test(value.trim())) return portableDefault(value?.trim(), targetDb);
   // Not a text for a number or a boolean column
   if (isNumericOrBoolean(field.type)) return value.trim() || undefined;

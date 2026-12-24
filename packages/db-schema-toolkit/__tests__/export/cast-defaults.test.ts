@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { exportDiagramToDrizzle } from "../../src/export/drizzle-export";
 import { exportDiagramToPrisma } from "../../src/export/prisma-export";
+import { exportDiagramToSQL } from "../../src/sql-export";
 import { parsePrismaSchema } from "../../src/prisma/prisma-parser";
 import { parseSQLWithType } from "../../src/sql";
 
@@ -57,4 +58,17 @@ describe("defaults that are not a text", () => {
     expect(line(s, "role:")).toBe('role: varchar("role").notNull().default("USER"),');
     expect(line(s, "key:")).toBe('key: varchar("key").notNull().default(sql`gen_random_bytes(8)`),');
   });
+});
+
+it("writes the SQL that a Prisma schema gives as a default", () => {
+  const diagram = parsePrismaSchema(`datasource db {
+  provider = "postgresql"
+}
+model User {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code String @default(dbgenerated("encode(x, 'hex')"))
+}`);
+  const sql = exportDiagramToSQL(diagram, "postgresql");
+  expect(sql).toContain('"id" UUID NOT NULL DEFAULT gen_random_uuid()');
+  expect(sql).toContain("DEFAULT encode(x, 'hex')");
 });
