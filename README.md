@@ -7,6 +7,8 @@
 
 > **100% client-side** database schema visualizer. Upload SQL, Drizzle, Prisma, TypeORM, Sequelize, MikroORM, Kysely, or DBML schemas, visualize interactive ER diagrams, analyze with AI, and export to 10 formats. Parsing and visualization stay in your browser; optional AI requests send the relevant schema or data context directly to your chosen provider.
 
+[![Demo: a PostgreSQL file becomes a diagram of its tables and links, a question in plain English returns the SQL query, and the result is exported](docs/demo.webp)](https://db-schema-viewer.maxgfr.fr/)
+
 **[Live Demo](https://db-schema-viewer.maxgfr.fr/)**
 
 ---
