@@ -229,6 +229,11 @@ function countRelationsBetween(relations: ForeignKeyPairs[], tableA: string, tab
   ).length;
 }
 
+/** Prisma asks for a name when two models have several relations, and when a model refers to itself. */
+function needsRelationName(relations: ForeignKeyPairs[], rel: ForeignKeyPairs): boolean {
+  return rel.sourceTable === rel.targetTable || countRelationsBetween(relations, rel.sourceTable.id, rel.targetTable.id) > 1;
+}
+
 /** Return `base`, or `base2`, `base3`, ... — the first name not yet taken in the model. */
 function uniqueName(base: string, taken: Set<string>): string {
   let name = base;
@@ -314,9 +319,8 @@ export function exportDiagramToPrisma(diagram: Diagram): string {
       const names = (fields: DBField[]) => fields.map((f) => toCamelCase(f.name)).join(", ");
       const relationFieldName = forwardNames.get(rel)!;
 
-      const needsName = countRelationsBetween(allRelations, rel.sourceTable.id, rel.targetTable.id) > 1;
       const relationAttrParts = [`fields: [${names(rel.sourceFields)}]`, `references: [${names(rel.targetFields)}]`];
-      if (needsName) {
+      if (needsRelationName(allRelations, rel)) {
         relationAttrParts.unshift(`"${rel.relationship.id}"`);
       }
       for (const { event, action } of rel.actions) {
@@ -334,10 +338,9 @@ export function exportDiagramToPrisma(diagram: Diagram): string {
     const incomingRelations = allRelations.filter((r) => r.targetTable.id === table.id);
     for (const rel of incomingRelations) {
       const sourceModelName = toPascalCase(rel.sourceTable.name);
-      const needsName = countRelationsBetween(allRelations, rel.sourceTable.id, rel.targetTable.id) > 1;
-      const nameAttr = needsName ? `("${rel.relationship.id}")` : "";
+      const nameAttr = needsRelationName(allRelations, rel) ? `("${rel.relationship.id}")` : "";
       // With several relations to the same table, qualify by the forward field: messagesAsSender.
-      const qualifier = needsName
+      const qualifier = countRelationsBetween(allRelations, rel.sourceTable.id, rel.targetTable.id) > 1
         ? `As${forwardNames.get(rel)!.charAt(0).toUpperCase()}${forwardNames.get(rel)!.slice(1)}`
         : "";
 

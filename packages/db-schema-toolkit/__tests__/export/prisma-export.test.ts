@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { exportDiagramToPrisma } from "../../src/export/prisma-export";
 import type { Diagram } from "../../src/domain";
+import { parseSQLWithType } from "../../src/sql";
 
 describe("exportDiagramToPrisma", () => {
   it("generates a basic table with a primary key", () => {
@@ -320,5 +321,13 @@ describe("exportDiagramToPrisma", () => {
 
     const result = exportDiagramToPrisma(diagram);
     expect(result).toContain('provider = "sqlite"');
+  });
+
+  it("names the relation of a table with itself, on both sides", () => {
+    const diagram = parseSQLWithType("CREATE TABLE categories (id integer PRIMARY KEY, parent_id integer REFERENCES categories (id));", "postgresql");
+    const { id } = diagram.relationships[0]!;
+    const result = exportDiagramToPrisma(diagram);
+    expect(result).toContain(`  parent Category? @relation("${id}", fields: [parentId], references: [id])`);
+    expect(result).toContain(`  categories Category[] @relation("${id}")`);
   });
 });
