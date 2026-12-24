@@ -354,7 +354,8 @@ function parseColumns(body: string): ParsedColumn[] {
       type,
       primaryKey: /PRIMARY\s+KEY/i.test(modifiers),
       unique: /\bUNIQUE\b/i.test(modifiers),
-      nullable: !/NOT\s+NULL/i.test(modifiers),
+      // A key says NOT NULL by itself.
+      nullable: !/NOT\s+NULL|PRIMARY\s+KEY/i.test(modifiers),
       default: readDefault(modifiers),
     };
 

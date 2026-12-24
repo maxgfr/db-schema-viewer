@@ -17,7 +17,7 @@ describe("columns that PostgreSQL numbers", () => {
   });
 
   it("keep it for SMALLSERIAL", () => {
-    expect(convert("CREATE TABLE t (id SMALLSERIAL PRIMARY KEY);", "mysql")).toContain("`id` SMALLINT AUTO_INCREMENT,");
+    expect(convert("CREATE TABLE t (id SMALLSERIAL PRIMARY KEY);", "mysql")).toContain("`id` SMALLINT AUTO_INCREMENT NOT NULL,");
   });
 
   it("are not numbered in MySQL when they are not a key: it refuses the table", () => {

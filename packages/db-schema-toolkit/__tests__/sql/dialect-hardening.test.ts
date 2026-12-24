@@ -69,6 +69,24 @@ describe("node-sql-parser dialect: types and defaults", () => {
   });
 });
 
+describe("a primary key takes no NULL", () => {
+  it.each(["postgresql", "mysql", "sqlite", "bigquery", "snowflake"] as const)("says so when the column alone does not (%s)", (dialect) => {
+    const diagram = parseSQLWithType("CREATE TABLE bikes (id INT PRIMARY KEY, model TEXT);", dialect);
+    expect(field(diagram, "bikes", "id")).toMatchObject({ primaryKey: true, nullable: false });
+    expect(field(diagram, "bikes", "model")?.nullable).toBe(true);
+  });
+
+  it("reads SERIAL PRIMARY KEY the same way, and keeps it through MODIFY", () => {
+    const serial = parseSQLWithType("CREATE TABLE bikes (id SERIAL PRIMARY KEY);", "postgresql");
+    expect(field(serial, "bikes", "id")?.nullable).toBe(false);
+    const modified = parseSQLWithType(
+      "CREATE TABLE bikes (id INT PRIMARY KEY); ALTER TABLE bikes MODIFY COLUMN id BIGINT;",
+      "mysql",
+    );
+    expect(field(modified, "bikes", "id")).toMatchObject({ type: "BIGINT", nullable: false });
+  });
+});
+
 describe("node-sql-parser dialect: pg_dump ALTER TABLE ONLY", () => {
   it("extracts foreign keys from ALTER TABLE ONLY", () => {
     const sql = `

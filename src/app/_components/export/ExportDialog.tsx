@@ -208,7 +208,7 @@ export function ExportDialog({ diagram, onClose, project, captureFullDiagram }: 
           </div>
 
           {/* Tabs */}
-          <div className="flex shrink-0 overflow-x-auto border-b border-border">
+          <div className="flex shrink-0 flex-wrap border-b border-border">
             {TAB_ITEMS.map(({ id, labelKey, icon: Icon }) => (
               <button
                 key={id}

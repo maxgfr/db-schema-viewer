@@ -438,12 +438,14 @@ function applyCreateIndex(node: any, tables: ParsedTable[]): boolean {
 }
 
 function parseColumn(def: any, dialect: string): ParsedColumn {
+  const primaryKey = isPrimaryKey(def);
   return {
     name: extractColumnName(def),
     type: extractType(def),
-    primaryKey: isPrimaryKey(def),
+    primaryKey,
     unique: isUnique(def),
-    nullable: isNullable(def),
+    // A key says NOT NULL by itself, on the column as in a clause of the table.
+    nullable: !primaryKey && isNullable(def),
     default: getDefault(def, dialect) ?? (isNumberedByDatabase(def) ? "autoincrement()" : undefined),
   };
 }
@@ -534,7 +536,7 @@ function applyAlterTable(
         relationships.push(...inlineRelationships({ ...table, columns: [col] }));
       }
       const existing = expr.action === "modify" ? findColumn(table.columns, col.name) : table.columns.find((c) => c.name === col.name);
-      if (existing) Object.assign(existing, { type: col.type, nullable: col.nullable, default: col.default });
+      if (existing) Object.assign(existing, { type: col.type, nullable: col.nullable && !existing.primaryKey, default: col.default });
       else table.columns.push(col);
     } else if (expr.resource === "column" && expr.action === "alter" && expr.nullable) {
       const name = extractColumnName(expr);
@@ -611,7 +613,7 @@ function tryRegexFallback(stmt: string): ParsedTable | null {
         type: colType.split(/\s+(NOT|NULL|DEFAULT|PRIMARY|UNIQUE|REFERENCES|CHECK)/i)[0]!.trim(),
         primaryKey: /PRIMARY\s+KEY/i.test(line),
         unique: /\bUNIQUE\b/i.test(line),
-        nullable: !/NOT\s+NULL/i.test(line),
+        nullable: !/NOT\s+NULL|PRIMARY\s+KEY/i.test(line),
       });
     }
   }
