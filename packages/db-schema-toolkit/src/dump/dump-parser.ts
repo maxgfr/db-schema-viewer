@@ -231,6 +231,9 @@ function isStatementEnd(token: Token): boolean {
   return token.kind === "eof" || isPunct(token, ";");
 }
 
+/** Between a schema and a table, until the names are shown. */
+const SEPARATOR = "\0";
+
 /** Consume tokens up to and including the next top-level `;`. */
 function skipStatement(lexer: Lexer): void {
   while (true) {
@@ -239,16 +242,25 @@ function skipStatement(lexer: Lexer): void {
   }
 }
 
-/** Read `name` or `schema.name` (any depth) and return the last part. */
+/** Read `name` or `schema.name` (any depth), its parts apart. A quoted name can hold a dot. */
 function readQualifiedName(lexer: Lexer): string | null {
   if (!isName(lexer.peek())) return null;
   let name = lexer.next().text;
   while (isPunct(lexer.peek(), ".")) {
     lexer.next();
     if (!isName(lexer.peek())) return null;
-    name = lexer.next().text;
+    name += SEPARATOR + lexer.next().text;
   }
   return name;
+}
+
+const bareName = (name: string): string => name.slice(name.lastIndexOf(SEPARATOR) + 1);
+
+/** The name that a table already has here: a dump can write it with its schema in one place only. */
+function knownName(names: Map<string, unknown>, name: string): string {
+  if (names.has(name)) return name;
+  const bare = bareName(name);
+  return (name === bare ? [...names.keys()].find((other) => bareName(other) === bare) : names.has(bare) ? bare : undefined) ?? name;
 }
 
 /** Read a parenthesised, comma-separated identifier list; the opening `(` is already consumed. */
@@ -398,7 +410,11 @@ export function parseSQLDump(sql: string): ParsedDumpTable[] {
     }
   }
 
-  return Array.from(tables.values());
+  // The schema is said only when it tells two tables apart
+  const all = Array.from(tables.values());
+  const uses = new Map<string, number>();
+  for (const { name } of all) uses.set(bareName(name), (uses.get(bareName(name)) ?? 0) + 1);
+  return all.map((table) => uses.get(bareName(table.name)) === 1 ? { ...table, name: bareName(table.name) } : { ...table, name: table.name.replaceAll(SEPARATOR, ".") });
 }
 
 /** Skip `COPY ... FROM stdin;` together with its raw data block terminated by `\.`. */
@@ -436,9 +452,10 @@ function parseInsert(
   if (!isKeyword(lexer.peek(), "INTO")) return;
   lexer.next();
 
-  const tableName = readQualifiedName(lexer);
+  const written = readQualifiedName(lexer);
   refuseEnd(lexer);
-  if (tableName === null) return;
+  if (written === null) return;
+  const tableName = knownName(tables, written);
 
   let explicitColumns: string[] = [];
   if (isPunct(lexer.peek(), "(")) {
@@ -460,7 +477,7 @@ function parseInsert(
   const knownColumns =
     explicitColumns.length > 0
       ? explicitColumns
-      : (createdColumns.get(tableName) ?? insertedColumns.get(tableName) ?? []);
+      : (createdColumns.get(knownName(createdColumns, written)) ?? insertedColumns.get(tableName) ?? []);
   if (explicitColumns.length > 0 && !insertedColumns.has(tableName)) {
     insertedColumns.set(tableName, explicitColumns);
   }

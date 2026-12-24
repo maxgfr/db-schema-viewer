@@ -101,3 +101,23 @@ describe("a dump that was cut", () => {
     expect(parseSQLDump(sql)[0]!.rows).toEqual([{ col_1: "C:\\" }, { col_1: "it's" }]);
   });
 });
+
+describe("parseSQLDump keeps all that a dump has", () => {
+  it("keeps apart the tables of the same name in two schemas", () => {
+    const tables = parseSQLDump(`
+      CREATE TABLE auth.users (id uuid, email text);
+      CREATE TABLE public.users (id int, name text);
+      CREATE TABLE public.posts (id int);
+      INSERT INTO auth.users VALUES ('a', 'a@b.c');
+      INSERT INTO public.users VALUES (1, 'Ann');
+      INSERT INTO public.posts VALUES (7);
+      INSERT INTO "v1.log" VALUES (8);
+    `);
+    expect(tables).toEqual([
+      { name: "auth.users", columns: ["id", "email"], rows: [{ id: "a", email: "a@b.c" }] },
+      { name: "public.users", columns: ["id", "name"], rows: [{ id: 1, name: "Ann" }] },
+      { name: "posts", columns: ["id"], rows: [{ id: 7 }] },
+      { name: "v1.log", columns: ["col_1"], rows: [{ col_1: 8 }] },
+    ]);
+  });
+});
