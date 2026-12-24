@@ -1,3 +1,11 @@
+# [3.3.0](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.9...v3.3.0) (2026-12-24)
+
+
+### Features
+
+* **i18n:** open in English until another language is picked ([fa10747](https://github.com/maxgfr/db-schema-viewer/commit/fa10747dbedf3da065fcb04ff0656a4dc4537c41))
+* **i18n:** open in French from the French page ([6b7b744](https://github.com/maxgfr/db-schema-viewer/commit/6b7b744474054387c7fa0102d57858bf083fce78))
+
 ## [3.2.9](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.8...v3.2.9) (2026-12-24)
 
 
