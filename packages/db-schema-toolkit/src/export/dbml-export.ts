@@ -1,4 +1,4 @@
-import type { DBEnum, DBField, Diagram } from "../domain";
+import type { DBField, Diagram } from "../domain";
 import { enumOfType, withoutCast } from "../parsing/enum-types";
 import { isGeneratedMarker } from "./column-utils";
 import { foreignKeysOf } from "./foreign-keys";
@@ -11,22 +11,21 @@ export function exportDiagramToDBML(diagram: Diagram): string {
   const lines: string[] = [];
 
   for (const type of diagram.enums ?? []) {
-    lines.push(`Enum ${enumName(type)} {`, ...type.values.map((value) => `  ${plainOrQuoted(value)}`), "}", "");
+    lines.push(`Enum ${qualifiedName(type)} {`, ...type.values.map((value) => `  ${plainOrQuoted(value)}`), "}", "");
   }
 
   for (const table of diagram.tables) {
     // DBML has no view syntax: views are emitted as a fully commented block.
     const start = lines.length;
     const keyword = table.isView ? "View:" : "Table";
-    const schemaPrefix = table.schema ? `${table.schema}.` : "";
-    lines.push(`${keyword} ${schemaPrefix}${table.name} {`);
+    lines.push(`${keyword} ${qualifiedName(table)} {`);
 
     for (const field of table.fields) {
       const found = enumOfType(field.type, diagram);
-      const type = found ? enumName(found.type) + found.array : dbmlType(field.type || "varchar");
+      const type = found ? qualifiedName(found.type) + found.array : dbmlType(field.type || "varchar");
       const attrs = buildAttributes(found ? { ...field, default: withoutCast(field.default) } : field);
       const attrStr = attrs.length > 0 ? ` [${attrs.join(", ")}]` : "";
-      lines.push(`  ${field.name} ${type}${attrStr}`);
+      lines.push(`  ${plainOrQuoted(field.name)} ${type}${attrStr}`);
     }
 
     if (table.indexes.length > 0) {
@@ -35,8 +34,8 @@ export function exportDiagramToDBML(diagram: Diagram): string {
       for (const idx of table.indexes) {
         const cols =
           idx.columns.length === 1
-            ? idx.columns[0]!
-            : `(${idx.columns.join(", ")})`;
+            ? plainOrQuoted(idx.columns[0]!)
+            : `(${idx.columns.map(plainOrQuoted).join(", ")})`;
         const idxAttrs: string[] = [];
         if (idx.unique) idxAttrs.push("unique");
         if (idx.name) idxAttrs.push(`name: '${idx.name}'`);
@@ -82,10 +81,10 @@ export function exportDiagramToDBML(diagram: Diagram): string {
         symbol = ">";
     }
 
-    const columns = (fields: DBField[]) => key.composite ? `(${fields.map((f) => f.name).join(", ")})` : fields[0]!.name;
+    const columns = (fields: DBField[]) => key.composite ? `(${fields.map((f) => plainOrQuoted(f.name)).join(", ")})` : plainOrQuoted(fields[0]!.name);
     const actions = key.actions.map(({ event, action }) => `${event === "onDelete" ? "delete" : "update"}: ${action.toLowerCase()}`);
     lines.push(
-      `Ref: ${srcTable.name}.${columns(key.sourceFields)} ${symbol} ${tgtTable.name}.${columns(key.targetFields)}${actions.length > 0 ? ` [${actions.join(", ")}]` : ""}`,
+      `Ref: ${qualifiedName(srcTable)}.${columns(key.sourceFields)} ${symbol} ${qualifiedName(tgtTable)}.${columns(key.targetFields)}${actions.length > 0 ? ` [${actions.join(", ")}]` : ""}`,
     );
   }
 
@@ -116,8 +115,8 @@ function plainOrQuoted(name: string): string {
   return /^\w+$/.test(name) ? name : `"${name.replace(/"/g, "'")}"`;
 }
 
-function enumName(type: DBEnum): string {
-  return `${type.schema ? `${plainOrQuoted(type.schema)}.` : ""}${plainOrQuoted(type.name)}`;
+function qualifiedName({ name, schema }: { name: string; schema?: string }): string {
+  return `${schema ? `${plainOrQuoted(schema)}.` : ""}${plainOrQuoted(name)}`;
 }
 
 /** A type of several words, or with texts in it, is written between quotes. */

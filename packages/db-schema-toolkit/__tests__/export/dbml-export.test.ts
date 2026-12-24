@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { exportDiagramToDBML } from "../../src/export/dbml-export";
 import type { Diagram, DBRelationship } from "../../src/domain";
 import { generateId } from "../../src/utils";
+import { parseDBMLSchema } from "../../src/dbml/dbml-parser";
+import { parseSQLWithType } from "../../src/sql";
 
 function buildTestDiagram(): Diagram {
   const usersId = generateId();
@@ -389,5 +391,31 @@ describe("exportDiagramToDBML", () => {
     const dbml = exportDiagramToDBML(diagram);
     expect(dbml).toContain("// View:");
     expect(dbml).not.toContain("Table active_users");
+  });
+});
+
+describe("DBML names", () => {
+  it("says the schema of the tables that a Ref ties", () => {
+    const diagram = parseSQLWithType(`
+      CREATE TABLE auth.users (id int PRIMARY KEY);
+      CREATE TABLE public.users (id int PRIMARY KEY);
+      CREATE TABLE auth.sessions (user_id int REFERENCES auth.users (id));
+    `, "postgresql");
+    const dbml = exportDiagramToDBML(diagram);
+    expect(dbml).toContain("Ref: auth.sessions.user_id > auth.users.id");
+    const back = parseDBMLSchema(dbml);
+    expect(back.relationships.map((r) => back.tables.find((t) => t.id === r.targetTableId)!.schema)).toEqual(["auth"]);
+  });
+
+  it("quotes the names that are not one word", () => {
+    const diagram = parseSQLWithType(`
+      CREATE TABLE "Order Details" ("Order ID" INTEGER PRIMARY KEY, "Unit Price" REAL);
+      CREATE TABLE notes (detail INTEGER REFERENCES "Order Details" ("Order ID"));
+      CREATE INDEX price ON "Order Details" ("Unit Price", "Order ID");
+    `, "sqlite");
+    const dbml = exportDiagramToDBML(diagram);
+    expect(dbml).toContain('Table "Order Details" {\n  "Order ID" INTEGER [pk]\n  "Unit Price" REAL\n');
+    expect(dbml).toContain('("Unit Price", "Order ID") [name: \'price\']');
+    expect(dbml).toContain('Ref: notes.detail > "Order Details"."Order ID"');
   });
 });
