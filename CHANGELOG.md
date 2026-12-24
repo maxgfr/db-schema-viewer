@@ -1,3 +1,11 @@
+## [3.2.9](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.8...v3.2.9) (2026-12-24)
+
+
+### Bug Fixes
+
+* **sql-export:** keep the automatic numbering of PostgreSQL columns in other databases ([503cba6](https://github.com/maxgfr/db-schema-viewer/commit/503cba6ad8fdb702c6d3d8a24e63db6253479d92))
+* **sql:** read the numbering that pg_dump writes after its tables ([dfafbf1](https://github.com/maxgfr/db-schema-viewer/commit/dfafbf16a30fa073c4461a1969223a0aa73144ea))
+
 ## [3.2.8](https://github.com/maxgfr/db-schema-viewer/compare/v3.2.7...v3.2.8) (2026-12-24)
 
 
