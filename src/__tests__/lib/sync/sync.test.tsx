@@ -8,7 +8,7 @@ import type { Adapter } from "localkeep";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useProjectSession } from "@/hooks/use-project-session";
 import { createProject, type Project } from "@/lib/project/project";
-import { deleteDiagram, listDiagrams, loadProject, readStoredProjects, resetProjectStorageForTests, saveProject } from "@/lib/storage/project-storage";
+import { deleteDiagram, listDiagrams, loadProject, readStoredProjects, resetProjectStorageForTests, resolveSharedProject, saveProject } from "@/lib/storage/project-storage";
 import type { SharedProject } from "@/lib/sync/records";
 
 const files = new Map<string, { content: string; sha: string }>();
@@ -158,7 +158,7 @@ it("does not bring back a project that was only looked at, and says that it was 
   await act(async () => { await session.current.flush(); });
   expect(session.current.saveStatus).toBe("deleted");
   window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  expect(sessionStorage.length).toBe(0);
+  expect(sessionStorage.getItem("db-schema-viewer:unsaved-project")).toBeNull();
   await syncHere();
   expect(await names()).toEqual(["blog", "library"]);
   await ok(phoneKeep.sync());
@@ -216,6 +216,152 @@ it("keeps two different projects under one id, and the open one follows its own"
   await syncHere();
   await ok(phoneKeep.sync());
   expect(phone.size).toBe(2);
+});
+
+it("does not bring a project deleted in another tab back from the address, after a reload", async () => {
+  await shared();
+  const session = await open("shop");
+  const shown = session.current.project!;
+  await act(async () => { await deleteDiagram("shop"); });
+  // This tab wrote it: a reload of the page finds its address, and nothing stored
+  cleanup();
+  sessionStorage.setItem("db-schema-viewer:stored-project", "shop");
+  const { result } = renderHook(useProjectSession);
+  await act(async () => { await result.current.openProject(await resolveSharedProject(structuredClone(shown), true)); await result.current.flush(); });
+  expect(result.current.saveStatus).toBe("deleted");
+  expect(await names()).toEqual(["blog", "library"]);
+  await ok(keep.sync());
+  await ok(phoneKeep.sync());
+  expect(phone.size).toBe(2);
+});
+
+it("hears of what another tab deletes", async () => {
+  await shared();
+  const session = await open("shop");
+  await new Promise<void>((resolve) => {
+    const request = indexedDB.open("db-schema-viewer-projects");
+    request.onsuccess = () => {
+      const tx = request.result.transaction("projects", "readwrite");
+      tx.objectStore("projects").delete("shop");
+      tx.oncomplete = () => { request.result.close(); resolve(); };
+    };
+  });
+  const other = new BroadcastChannel("db-schema-viewer:deleted");
+  other.postMessage("shop");
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(session.current.saveStatus).toBe("deleted");
+  });
+  other.close();
+});
+
+it("opens a link again as a new project once its project was deleted in this tab", async () => {
+  await shared();
+  const session = await open("shop");
+  const shown = session.current.project!;
+  cleanup();
+  await deleteDiagram("shop");
+  const { result } = renderHook(useProjectSession);
+  await act(async () => { await result.current.openProject(await resolveSharedProject(shown, false)); await result.current.flush(); });
+  expect(result.current.saveStatus).toBe("saved");
+});
+
+it("does not bring a deleted project back with a view that was not saved before a reload", async () => {
+  await shared();
+  const session = await open("shop");
+  act(() => session.current.updateProject({ viewSettings: { viewport: { x: 5, y: 5, zoom: 1 } } }));
+  window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const stash = sessionStorage.getItem("db-schema-viewer:unsaved-project")!;
+  expect(stash).toContain("viewport");
+  await act(async () => { await session.current.flush(); });
+  cleanup();
+  await deleteDiagram("shop");
+  await resetProjectStorageForTests();
+  sessionStorage.setItem("db-schema-viewer:unsaved-project", stash);
+  expect(await names()).toEqual(["blog", "library"]);
+});
+
+it("does not bring a deleted project back with its view once sync is off", async () => {
+  await shared();
+  const session = await open("shop");
+  await phoneChanges("shop", undefined);
+  await syncHere();
+  expect(session.current.saveStatus).toBe("deleted");
+  await keep.disconnect();
+  act(() => session.current.updateProject({ viewSettings: { coloredEdges: true } }));
+  await act(async () => { await session.current.flush(); });
+  expect(await names()).toEqual(["blog", "library"]);
+});
+
+it("does not bring back a deleted project whose source had no room", async () => {
+  await shared();
+  await saveProject(project("huge"));
+  const session = await open("huge");
+  const put = IDBObjectStore.prototype.put;
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+    if (this.name === "projects" && JSON.stringify(value).includes("sourceContent")) throw new DOMException("Full", "QuotaExceededError");
+    return put.call(this, value, key);
+  });
+  act(() => session.current.updateProject({ annotations: [note("a", "More")] }));
+  await act(async () => { await session.current.flush(); });
+  expect(session.current.saveStatus).toBe("saved");
+  await deleteDiagram("huge");
+  act(() => session.current.updateProject({ viewSettings: { coloredEdges: true } }));
+  await act(async () => { await session.current.flush(); });
+  vi.restoreAllMocks();
+  expect(await names()).toEqual(["blog", "library", "shop"]);
+});
+
+it("does not say that it synced what the editor could not save", async () => {
+  await shared();
+  const session = await open("shop");
+  const failing = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore) {
+    throw new DOMException("Broken", "UnknownError");
+  });
+  act(() => session.current.updateProject({ annotations: [note("a", "Not saved")] }));
+  let refused = false;
+  await act(async () => { try { await adapter.read(); } catch { refused = true; } });
+  failing.mockRestore();
+  expect(refused).toBe(true);
+  expect(session.current.saveStatus).toBe("error");
+  await syncHere();
+  await ok(phoneKeep.sync());
+  expect(onPhone("shop")?.annotations[0]?.text).toBe("Not saved");
+});
+
+it("does not give a new schema the source and the filters of the one it replaces", async () => {
+  await shared();
+  const session = await open("shop");
+  act(() => session.current.updateProject({ viewSettings: { filters: { search: "", namespace: null, focusTableId: "posts" } } }));
+  const { diagram } = onPhone("shop")!;
+  await phoneChanges("shop", { diagram: { ...diagram, tables: [table("users")] } });
+  await syncHere();
+  await act(async () => { await session.current.flush(); });
+  for (const one of [session.current.project, await loadProject("shop")]) {
+    expect(one?.diagram.tables).toHaveLength(1);
+    expect([one?.diagram.sourceContent, one?.viewSettings.filters]).toEqual([undefined, undefined]);
+  }
+});
+
+it("does not open a project that lost its notes: saved again, it would delete them elsewhere", async () => {
+  await shared();
+  await phoneChanges("shop", { annotations: [note("a", "From the phone")] });
+  await syncHere();
+  await new Promise<void>((resolve) => {
+    const request = indexedDB.open("db-schema-viewer-projects");
+    request.onsuccess = () => {
+      const tx = request.result.transaction("projects", "readwrite");
+      const { annotations: _notes, ...damaged } = project("shop");
+      void _notes;
+      tx.objectStore("projects").put(damaged, "shop");
+      tx.oncomplete = () => { request.result.close(); resolve(); };
+    };
+  });
+  expect(await loadProject("shop")).toBeNull();
+  expect(await names()).toHaveLength(3);
+  await syncHere();
+  await ok(phoneKeep.sync());
+  expect(onPhone("shop")?.annotations).toHaveLength(1);
 });
 
 it("neither sends nor deletes elsewhere a project it cannot read, connected again too", async () => {

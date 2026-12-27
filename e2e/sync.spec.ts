@@ -336,6 +336,22 @@ test("two tabs, one of them open since before the setup, send what each one chan
   await sync(phone);
   await sync(page);
   await expect(notes(other)).toHaveCount(2);
+
+  // Deleted in one tab, it does not come back from the other one, nor from its address
+  await expect.poll(() => new URL(other.url()).hash).toContain("#d=");
+  await expect(status(other)).toHaveText("Saved");
+  const address = other.url();
+  await home(page);
+  await page.getByRole("button", { name: "Delete blog", exact: true }).click();
+  await expect(status(other)).toContainText("Deleted elsewhere");
+  await expect.poll(() => new URL(other.url()).hash).toBe("");
+  await other.evaluate((url) => window.history.replaceState({}, "", url), address);
+  await other.reload();
+  await expect(status(other)).toContainText("Deleted elsewhere");
+  await home(other);
+  await sync(page);
+  await expect(project(page, "blog")).toHaveCount(0);
+  await expect(project(other, "blog")).toHaveCount(0);
   await phone.context().close();
 });
 

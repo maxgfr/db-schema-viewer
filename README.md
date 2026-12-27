@@ -15,7 +15,7 @@
 
 ## Philosophy
 
-- **Local parsing and visualization** — no application backend or account. AI features call the configured provider directly. API keys encrypted (XChaCha20-Poly1305 via pqbox) in the browser, projects in IndexedDB. Projects leave the browser only if you [set up a storage of your own](#your-own-storage), encrypted first.
+- **Local parsing and visualization** — no application backend or account. AI features send what they need of the schema straight to the provider you configure. API keys encrypted (XChaCha20-Poly1305 via pqbox) in the browser, projects in IndexedDB. Saved projects are copied elsewhere only if you [set up a storage of your own](#your-own-storage), encrypted first.
 - **Simple UI** — upload a schema, see a diagram. Primary keys, foreign keys, relations (1:1, 1:N, N:M) visible at a glance.
 - **Schema analysis, not schema editing** — the tool is a *viewer* and *analyzer*, not a full database designer.
 - **Multi-format input** — SQL (9 dialects), Drizzle ORM, Prisma, TypeORM, Sequelize, MikroORM, Kysely, DBML.
@@ -64,12 +64,13 @@ Weighted pattern matching detects the database type from SQL syntax:
 
 ### Your own storage
 
-Off by default: nothing of it is loaded or asked of the network until you set it up, on the home page. The projects are then encrypted in the browser with [localkeep](https://github.com/maxgfr/localkeep), kept on a storage of yours (GitHub, GitLab, Codeberg, S3, WebDAV, or a folder, synced by Google Drive or iCloud for example), and shared by the devices set up with the same code. For a folder, each device also chooses it.
+Off by default: nothing of it is loaded until you open its panel on the home page, and nothing asked of the network until you set it up there. The projects are then encrypted in the browser with [localkeep](https://github.com/maxgfr/localkeep), kept on a storage of yours (GitHub, GitLab, Codeberg, S3, WebDAV, or a folder, synced by Google Drive or iCloud for example), and shared by the devices set up with the same code. For a folder, each device also chooses it.
 
 - **Kept**: each project, with its tables, relationships, layout and notes.
 - **Not kept**: the source code it was imported from, which can hold the address and the password of a database; the view (zoom, filters, notation, colors); the AI settings, key, conversations and scores; the rows of a dump.
-- Tables and notes changed on two devices are merged one by one. A note written on both becomes two. When both rearranged the same tables, one layout shows and the other version can be put back from the panel; if notes were written too, all the notes are kept, and the tables that both moved stay where the device that merges has them.
+- Tables and notes changed on two devices are merged one by one. A note on which both wrote a text becomes two. When both rearranged the same tables, one layout shows and the other version can be put back from the panel; if notes were written too, all the notes are kept, and the tables that both moved stay where the device that merges has them.
 - A project deleted on another device while it is open stays on screen, and is saved again if you edit it or ask to keep it.
+- A disconnected device keeps its projects. What is deleted there meanwhile is deleted on the storage and the other devices too once it connects to the same storage again.
 
 ### Schema Analysis (client-side, no AI)
 - **Anti-pattern detection**: tables without PK, nullable FK, orphan tables, naming inconsistencies, reserved words, type mismatches, wide tables, missing FK indexes

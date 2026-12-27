@@ -8,8 +8,8 @@ import { registerMessages } from "localkeep/panel";
 import { en } from "@/lib/i18n/translations/en";
 import { fr } from "@/lib/i18n/translations/fr";
 import type { Project } from "@/lib/project/project";
-import { isQuotaExceeded, parseRecord, readStoredProjects, replaceStoredProjects } from "@/lib/storage/project-storage";
-import { forkShared, idOf, isForkOf, isProject, isSameSchema, isWhole, keyOf, mergeProjects, mergeShared, readShared, sharedPart, type SharedProject } from "./records";
+import { isQuotaExceeded, isSameSchema, isWhole, parseRecord, readStoredProjects, replaceStoredProjects } from "@/lib/storage/project-storage";
+import { forkShared, idOf, isForkOf, isProject, keyOf, mergeProjects, mergeShared, readShared, sharedPart, type SharedProject } from "./records";
 import { announceSynced, saveOpenProject } from "./switch";
 
 export { mountPanel } from "localkeep/panel";
@@ -29,9 +29,13 @@ const isLeftAlone = (key: string): boolean => damaged.has(key) || refused.has(ke
 
 function storedProject(id: string, data: unknown): Project | undefined {
   if (typeof data !== "object" || data === null) return undefined;
-  // Only a diagram saved before projects existed has neither notes nor a version.
-  const project = "version" in data && !isWhole(data) ? null : parseRecord(data);
+  const project = isWhole(data) ? parseRecord(data) : null;
   return project?.diagram.id === id ? project : undefined;
+}
+
+/** Without what is on screen, a sync would say that all is kept when it is not. */
+async function saveScreen(): Promise<void> {
+  if (!(await saveOpenProject())) throw new KeepError("data", "the open project");
 }
 
 export const adapter: Adapter = {
@@ -50,7 +54,7 @@ export const adapter: Adapter = {
   },
 
   async read() {
-    await saveOpenProject();
+    await saveScreen();
     const records = new Map<string, unknown>();
     const stored = await readStoredProjects();
     damaged.clear();
@@ -64,7 +68,7 @@ export const adapter: Adapter = {
 
   async apply({ put, remove, expected, signal }) {
     // What was just typed counts as a change: compared below, then merged.
-    await saveOpenProject();
+    await saveScreen();
     const asIs = (key: string, value: unknown) => value === undefined ? undefined : JSON.stringify(readShared(key, value) ?? null);
     try {
       return await replaceStoredProjects([...put.keys(), ...remove].map(idOf), (stored) => {

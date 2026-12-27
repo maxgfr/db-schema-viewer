@@ -8,7 +8,7 @@
 import { encodeState } from "db-schema-toolkit";
 import { mergeJson } from "localkeep";
 import { ProjectSchema, type Project } from "@/lib/project/project";
-import { numbered, sameContent } from "@/lib/storage/project-storage";
+import { isSameSchema, isWhole, numbered, sameContent } from "@/lib/storage/project-storage";
 
 export type SharedProject = Pick<Project, "format" | "version" | "diagram" | "annotations">;
 type Diagram = Project["diagram"];
@@ -26,20 +26,12 @@ export function sharedPart({ format, version, diagram, annotations }: Project): 
   return { format, version, diagram: schema, annotations };
 }
 
-/**
- * False for a project that lost its notes or a table its place: read with the defaults of the
- * schema, it would look as if someone had deleted them.
- */
-export function isWhole(value: unknown): boolean {
-  const { annotations, diagram } = value as { annotations?: unknown; diagram?: { tables?: unknown } };
-  const tables = diagram?.tables;
-  return Array.isArray(annotations) && Array.isArray(tables)
-    && tables.every((table: { x?: unknown; y?: unknown }) => typeof table?.x === "number" && typeof table.y === "number");
-}
+/** A diagram without a version is what this app stored before projects existed: no device sends one. */
+const isShared = (value: unknown): boolean => typeof value === "object" && value !== null && "version" in value && isWhole(value);
 
 /** A record as this version reads it; undefined when it cannot. */
 export function readShared(key: string, value: unknown): SharedProject | undefined {
-  const project = isWhole(value ?? {}) ? ProjectSchema.safeParse(value).data : undefined;
+  const project = isShared(value) ? ProjectSchema.safeParse(value).data : undefined;
   return project && keyOf(project.diagram.id) === key ? sharedPart(project) : undefined;
 }
 
@@ -47,12 +39,6 @@ const asProject = (shared: SharedProject): Project => ({ ...shared, viewSettings
 /** With its keys in the order of the schema, for `equal`. */
 const inOrder = (shared: SharedProject): SharedProject => sharedPart(ProjectSchema.parse(asProject(shared)));
 const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
-/** Whether two diagrams have the same tables, wherever they are: the source code of one is then that of the other. */
-export function isSameSchema(a: Diagram, b: Diagram): boolean {
-  const columns = ({ tables }: Diagram) => tables.map(({ id, fields }) => [id, ...fields.map((field) => field.id)]).sort();
-  return equal(columns(a), columns(b));
-}
 
 /** Undefined when two share an id: nothing tells them apart then. */
 function byId<T extends { id: string }>(list: readonly T[]): Map<string, T> | undefined {
@@ -67,6 +53,14 @@ function pick<T>(base: T | undefined, mine: T, theirs: T): { value: T; disputed:
   return { value: mine, disputed: true };
 }
 
+/** The relationships with an end that is no column of the diagram. */
+function orphans({ tables, relationships }: Diagram): string[] {
+  const columns = new Set(tables.flatMap(({ id, fields }) => fields.map((field) => JSON.stringify([id, field.id]))));
+  return relationships
+    .filter((link) => !columns.has(JSON.stringify([link.sourceTableId, link.sourceFieldId])) || !columns.has(JSON.stringify([link.targetTableId, link.targetFieldId])))
+    .map(({ id }) => id);
+}
+
 /** `disputed`: a table was moved on both sides. */
 function mergeDiagrams(base: Diagram | undefined, mine: Diagram, theirs: Diagram): { diagram: Diagram; disputed: boolean } | undefined {
   const unplaced = (diagram: Diagram): Diagram => ({ ...diagram, tables: diagram.tables.map((table) => ({ ...table, x: 0, y: 0 })) });
@@ -75,6 +69,9 @@ function mergeDiagrams(base: Diagram | undefined, mine: Diagram, theirs: Diagram
   const schema = mergeJson(base && unplaced(base), unplaced(mine), unplaced(theirs)) as Diagram | undefined;
   const [before, here, there] = [byId(base?.tables ?? []), byId(mine.tables), byId(theirs.tables)];
   if (!schema || !before || !here || !there) return undefined;
+  // One side added a relationship to what the other one deleted
+  const known = new Set([...orphans(mine), ...orphans(theirs)]);
+  if (orphans(schema).some((id) => !known.has(id))) return undefined;
 
   const placeOf = (table: Diagram["tables"][number] | undefined) => table && { x: table.x, y: table.y };
   let disputed = false;
@@ -90,15 +87,16 @@ function mergeDiagrams(base: Diagram | undefined, mine: Diagram, theirs: Diagram
 
 /**
  * Every note of both sides, but those one of them deleted. A note written on both becomes two, side
- * by side. `disputed`: a note was moved, or got another colour, on both sides.
+ * by side: "note" and "note-2", which follow what each side goes on writing. `disputed`: a note was moved, or got another colour, on both sides.
  */
 function mergeNotes(base: Note[], mine: Note[], theirs: Note[]): { notes: Note[]; disputed: boolean } | undefined {
   const [before, here, there] = [byId(base), byId(mine), byId(theirs)];
   if (!before || !here || !there) return undefined;
   const ids = new Set([...there.keys(), ...here.keys()]);
   const notes: Note[] = [];
+  const split: Note[] = [];
   let disputed = false;
-  for (const id of [...ids]) {
+  for (const id of ids) {
     const [from, my, their] = [before.get(id), here.get(id), there.get(id)];
     if (!my || !their) {
       const only = (my ?? their)!;
@@ -112,12 +110,23 @@ function mergeNotes(base: Note[], mine: Note[], theirs: Note[]): { notes: Note[]
     disputed ||= place.disputed || color.disputed;
     const [x, y] = place.value as [number, number];
     const isTwo = text.disputed && my.text.trim() !== "" && their.text.trim() !== "";
-    notes.push({ id, text: text.disputed && !isTwo ? my.text || their.text : text.value, x, y, color: color.value });
-    if (!isTwo) continue;
+    notes.push({ id, text: text.disputed && !my.text.trim() ? their.text : text.value, x, y, color: color.value });
+    if (isTwo) split.push({ ...their, x: x + 24, y: y + 24 });
+  }
+  for (const note of split) {
+    const { id, text } = note;
+    const others = notes.filter((other) => other.id.startsWith(`${id}-`) && /^\d+$/.test(other.id.slice(id.length + 1)));
+    if (others.some((other) => other.text === text)) continue;
+    // The other side already made a note of what this one had written until then, and went on
+    const earlier = others.find((other) => other.text === before.get(id)?.text && here.get(other.id)?.text !== other.text);
+    if (earlier) {
+      notes[notes.indexOf(earlier)] = { ...earlier, text };
+      continue;
+    }
     let number = 2;
     while (ids.has(`${id}-${number}`)) number++;
     ids.add(`${id}-${number}`);
-    notes.push({ ...their, id: `${id}-${number}`, x: x + 24, y: y + 24 });
+    notes.push({ ...note, id: `${id}-${number}` });
   }
   return { notes, disputed };
 }
@@ -129,6 +138,8 @@ function mergeNotes(base: Note[], mine: Note[], theirs: Note[]): { notes: Note[]
  * kept instead, with this device's place for the tables that both moved.
  */
 export function mergeShared(from: SharedProject | undefined, here: SharedProject, there: SharedProject): SharedProject | undefined {
+  // Read with the defaults of the schema, what is missing would look deleted
+  if (![from ?? here, here, there].every(isShared)) return undefined;
   const [base, mine, theirs] = [from && inOrder(from), inOrder(here), inOrder(there)];
   if (sameContent(asProject(mine), asProject(theirs))) return theirs;
   const drawn = mergeDiagrams(base?.diagram, mine.diagram, theirs.diagram);
@@ -145,7 +156,7 @@ export function mergeShared(from: SharedProject | undefined, here: SharedProject
 /** The same for projects on screen: `mine` keeps what is only of this device. */
 export function mergeProjects(base: Project, mine: Project, theirs: Project): Project | undefined {
   const merged = mergeShared(sharedPart(base), sharedPart(mine), sharedPart(theirs));
-  const source = mine.diagram.sourceContent;
+  const source = merged && isSameSchema(merged.diagram, mine.diagram) ? mine.diagram.sourceContent : undefined;
   return merged && { ...mine, ...merged, diagram: { ...merged.diagram, ...(source !== undefined && { sourceContent: source }) } };
 }
 

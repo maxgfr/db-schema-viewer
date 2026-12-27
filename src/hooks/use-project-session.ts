@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { lookUpProject, sameContent, saveProject, stashUnsavedProject } from "@/lib/storage/project-storage";
+import { isSameSchema, lookUpProject, sameContent, saveProject, stashUnsavedProject } from "@/lib/storage/project-storage";
 import { onSynced, setOpenProjectSaver, type SyncedChange } from "@/lib/sync/switch";
 import type { Project } from "@/lib/project/project";
 
@@ -44,6 +44,11 @@ export function useProjectSession(options: ProjectSessionOptions = {}) {
       if (!snapshot || snapshot === persisted.current) return true;
       try {
         const opened = base.current ?? snapshot;
+        // Whatever became of the sync since
+        if (isDeleted.current && sameContent(snapshot, opened)) {
+          persisted.current = snapshot;
+          return true;
+        }
         const { sourceDropped, copy, newer, deleted } = await saveProject(snapshot, opened);
         saveFailed.current = false;
         const latest = current.current ?? snapshot;
@@ -167,11 +172,17 @@ export function useProjectSession(options: ProjectSessionOptions = {}) {
           setSaveStatus("saved");
         }
         if (sameContent(next, latest)) return true;
-        const source = next.diagram.sourceContent ?? latest.diagram.sourceContent;
+        // The source of another schema is not its own, nor a filter on what it does not have
+        const isSame = isSameSchema(next.diagram, latest.diagram);
+        const source = next.diagram.sourceContent ?? (isSame ? latest.diagram.sourceContent : undefined);
+        const { filters, ...view } = latest.viewSettings;
+        const { tables } = next.diagram;
+        const isFiltered = filters && (!filters.focusTableId || tables.some(({ id }) => id === filters.focusTableId))
+          && (filters.namespace === null || tables.some(({ schema }) => (schema ?? "") === filters.namespace));
         current.current = {
           ...next,
           ...(source !== next.diagram.sourceContent && { diagram: { ...next.diagram, sourceContent: source } }),
-          viewSettings: latest.viewSettings,
+          viewSettings: isFiltered ? latest.viewSettings : view,
           updatedAt: isEdited ? new Date().toISOString() : stored.updatedAt,
         };
         setProject(current.current);

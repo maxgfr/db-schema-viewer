@@ -34,16 +34,19 @@ function StickyNoteNodeComponent({ id, data }: NodeProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [showColors, setShowColors] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  /** Everything typed since the field opened. A text that is none of it comes from another device. */
-  const typed = useRef(new Set<string>());
+  /** What was typed and has not come back as `text` yet. A text that is none of it comes from another device. */
+  const typed = useRef<string[]>([]);
   useEffect(() => {
-    if (!field.current || field.current.value === text || typed.current.has(text)) return;
+    if (!field.current) return;
+    const own = field.current.value === text ? typed.current.length : typed.current.indexOf(text) + 1;
+    typed.current = typed.current.slice(own);
+    if (own || field.current.value === text) return;
     const { selectionStart, selectionEnd } = field.current;
     field.current.value = text;
     field.current.setSelectionRange(selectionStart, selectionEnd);
   }, [text]);
   const edit = () => {
-    typed.current = new Set([text]);
+    typed.current = [];
     setIsEditing(true);
   };
   const colorClasses = getColorClasses(color);
@@ -90,7 +93,7 @@ function StickyNoteNodeComponent({ id, data }: NodeProps) {
           autoFocus
           defaultValue={text}
           onChange={(event) => {
-            typed.current.add(event.target.value);
+            typed.current.push(event.target.value);
             onTextChange(id, event.target.value);
           }}
           onBlur={() => setIsEditing(false)}

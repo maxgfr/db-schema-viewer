@@ -79,6 +79,48 @@ describe("a project changed on two devices", () => {
     expect([merged.annotations, placeOf(merged, order.id), merged.viewSettings, merged.diagram.sourceContent])
       .toEqual([[], [700, 0], { coloredEdges: true }, shop.diagram.sourceContent]);
   });
+  it("does not give another schema the source of this device", () => {
+    const { diagram } = shop;
+    const theirs = { ...shop, diagram: { ...diagram, tables: diagram.tables.slice(0, 1), relationships: [] } };
+    const merged = mergeProjects(shop, { ...shop, annotations: [] }, theirs)!;
+    expect([merged.diagram.tables.length, merged.diagram.sourceContent]).toEqual([1, undefined]);
+  });
+  it("does not take a project that came without its notes for one whose notes were deleted", () => {
+    const { annotations: _notes, ...damaged } = base;
+    void _notes;
+    expect(both(moved(base, user.id, 500), damaged as SharedProject)).toEqual([undefined, undefined]);
+  });
+  it("does not let blanks win over a text", () => {
+    for (const merged of both(withNotes(base, { ...note, text: "   " }), withNotes(base, { ...note, text: "Useful" }))) {
+      expect(merged?.annotations.map(({ text }) => text)).toEqual(["Useful"]);
+    }
+  });
+  it("still has two notes when one of the two goes on being written before it hears of the other", () => {
+    const at = (text: string) => ({ ...note, text });
+    const phone = withNotes(base, at("phone"));
+    const split = mergeShared(base, withNotes(base, at("desktop")), phone)!;
+    const merged = mergeShared(phone, withNotes(base, at("phone+")), split)!;
+    expect(merged.annotations.map(({ id, text }) => [id, text])).toEqual([[note.id, "phone+"], [`${note.id}-2`, "desktop"]]);
+    // And back on the other side
+    const again = mergeShared(split, withNotes(base, at("desktop+"), split.annotations[1]!), merged)!;
+    expect(again.annotations.map(({ text }) => text).sort()).toEqual(["desktop+", "phone+"]);
+  });
+  it("adds the other text of a note once, however often it comes", () => {
+    const old = withNotes(base, { ...note, text: "old" });
+    const once = mergeShared(undefined, base, old)!;
+    expect(once.annotations).toHaveLength(2);
+    expect(mergeShared(undefined, once, old)?.annotations).toEqual(once.annotations);
+  });
+  it("never keeps a relationship whose table the other version dropped", () => {
+    const line = { ...order, id: "line", name: "Line" };
+    const [link] = base.diagram.relationships;
+    const without = { ...base, diagram: { ...base.diagram, tables: [user], relationships: [] } };
+    const more = { ...base, diagram: { ...base.diagram, tables: [user, order, line], relationships: [link!, { ...link!, id: "new", sourceTableId: "line", targetTableId: order.id, targetFieldId: order.fields[0]!.id }] } };
+    expect(both(without, more)).toEqual([undefined, undefined]);
+    // One that leads nowhere on its own side is no reason to choose
+    const orphan = { ...base, diagram: { ...base.diagram, relationships: [link!, { ...link!, id: "orphan", targetFieldId: "missing" }] } };
+    expect(mergeShared(base, orphan, withNotes(base))?.diagram.relationships).toHaveLength(2);
+  });
   it("ignores the order in which a storage gives the fields", () => {
     const turned = (value: unknown): unknown => Array.isArray(value) ? value.map(turned)
       : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).reverse().map(([key, one]) => [key, turned(one)])) : value;

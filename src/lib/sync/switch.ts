@@ -19,24 +19,47 @@ export interface SyncedChange {
 
 const listeners = new Set<(change: SyncedChange) => void>();
 
+/** Tells the other tabs which project this one deleted: saved again by one that shows it, it would come back on every device. */
+const DELETED = "db-schema-viewer:deleted";
+let deletions: BroadcastChannel | undefined;
+
 export function onSynced(listener: (change: SyncedChange) => void): () => void {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  if (!deletions && typeof BroadcastChannel === "function") {
+    deletions = new BroadcastChannel(DELETED);
+    deletions.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (sync.isSetUp()) announceSynced({ ids: new Set([String(data)]), merge: () => undefined, isForkOf: () => false });
+    };
+  }
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size) return;
+    deletions?.close();
+    deletions = undefined;
+  };
+}
+
+export function announceDeleted(id: string): void {
+  if (!sync.isSetUp() || typeof BroadcastChannel !== "function") return;
+  // The channel that this tab listens to does not hear itself
+  const channel = deletions ?? new BroadcastChannel(DELETED);
+  channel.postMessage(id);
+  if (channel !== deletions) channel.close();
 }
 
 export function announceSynced(change: SyncedChange): void {
   for (const listener of [...listeners]) listener(change);
 }
 
-let saveOpen: (() => Promise<unknown>) | undefined;
+let saveOpen: (() => Promise<boolean>) | undefined;
 
-/** The open project says how to save what is on screen and not stored yet. */
-export function setOpenProjectSaver(save: () => Promise<unknown>): () => void {
+/** The open project says how to save what is on screen and not stored yet; false when that failed. */
+export function setOpenProjectSaver(save: () => Promise<boolean>): () => void {
   saveOpen = save;
   return () => { if (saveOpen === save) saveOpen = undefined; };
 }
 
-/** Before a sync reads or writes the projects. A save that fails is reported by the editor. */
-export async function saveOpenProject(): Promise<void> {
-  await saveOpen?.();
+/** Before a sync reads or writes the projects. False when what is on screen could not be saved. */
+export async function saveOpenProject(): Promise<boolean> {
+  return (await saveOpen?.()) ?? true;
 }

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Diagram as DiagramSchema, encodeState, generateId, type Diagram } from "db-schema-toolkit";
 import { createProject, ProjectSchema, type Project } from "@/lib/project/project";
 import { deleteChallengeHistory, pruneChallengeHistory } from "@/lib/storage/challenge-history";
-import { sync } from "@/lib/sync/switch";
+import { announceDeleted, sync } from "@/lib/sync/switch";
 
 /*
  * Projects live in IndexedDB. localStorage is a single ~5 MB quota per origin: too small for whole
@@ -20,6 +20,12 @@ const ENTRIES = "entries";
  * written synchronously for this tab, moved to IndexedDB on the next start.
  */
 const UNSAVED_KEY = "db-schema-viewer:unsaved-project";
+
+/**
+ * With sync only: the id of the project that this tab stored last. Its address holds it too, and a
+ * reload must not take a project deleted meanwhile for a new one.
+ */
+const STORED_KEY = "db-schema-viewer:stored-project";
 
 /** Where versions before IndexedDB kept projects: copied once, then removed. */
 const LEGACY_RECORD_PREFIX = "db-schema-viewer-diagram-";
@@ -60,6 +66,23 @@ export function parseRecord(data: unknown): Project | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * False for a project that lost its notes or a table its place: read with the defaults of the
+ * schema, it would look as if someone had deleted them. Only a diagram saved before projects
+ * existed has neither notes nor a version.
+ */
+export function isWhole(data: unknown): boolean {
+  if (typeof data !== "object" || data === null || !("version" in data)) return true;
+  const { annotations, diagram } = data as { annotations?: unknown; diagram?: { tables?: unknown } };
+  const tables = diagram?.tables;
+  return Array.isArray(annotations) && Array.isArray(tables)
+    && tables.every((table: { x?: unknown; y?: unknown }) => typeof table?.x === "number" && typeof table.y === "number");
+}
+/** A record that is not whole, saved again as it reads, would delete what it lost on the other devices. */
+function parseStored(data: unknown): Project | null {
+  return sync.isSetUp() && !isWhole(data) ? null : parseRecord(data);
 }
 
 export function isQuotaExceeded(error: unknown): boolean {
@@ -168,6 +191,14 @@ function known(project: Project): Project {
   return project;
 }
 
+function noteStored(id: string): void {
+  if (!sync.isSetUp()) return;
+  try { sessionStorage.setItem(STORED_KEY, id); } catch { /* blocked */ }
+}
+function wasStored(id: string): boolean {
+  try { return sync.isSetUp() && sessionStorage.getItem(STORED_KEY) === id; } catch { return false; }
+}
+
 /** Reads and writes in one transaction, so that two tabs cannot both believe that nothing changed. */
 async function writeTo(db: IDBDatabase, project: Project, base?: Base): Promise<Omit<SaveResult, "sourceDropped"> & { isNew?: boolean }> {
   const tx = db.transaction([RECORDS, ENTRIES], "readwrite");
@@ -180,7 +211,7 @@ async function writeTo(db: IDBDatabase, project: Project, base?: Base): Promise<
     if (isNew && base.isOnlySeen) return { deleted: true };
     const entry = StoredDiagramSchema.safeParse(await result(tx.objectStore(ENTRIES).get(id))).data;
     // The dates differ after each save of another tab; its content only when it changed more than the view
-    const stored = entry && entry.updatedAt !== base.updatedAt ? parseRecord(await result(tx.objectStore(RECORDS).get(id))) : null;
+    const stored = entry && entry.updatedAt !== base.updatedAt ? parseStored(await result(tx.objectStore(RECORDS).get(id))) : null;
     if (stored && !sameContent(stored, project)) {
       const changed = base.changes(stored);
       if (changed.stored && !changed.own) return { newer: stored };
@@ -201,7 +232,7 @@ async function write(project: Project, base?: Project): Promise<Omit<SaveResult,
     isOnlySeen: sync.isSetUp() && knownStored.has(base) && sameContent(project, base),
   });
   if (!written.newer && !written.deleted) {
-    known(written.copy ?? project);
+    noteStored(known(written.copy ?? project).diagram.id);
     // A project only looked at has nothing to send
     if (!base || isNew || written.copy || project.diagram !== base.diagram || project.annotations !== base.annotations) sync.changed();
   }
@@ -237,6 +268,8 @@ interface Stash {
   base?: string;
   /** Whether it differs from that one by more than its view. */
   changed?: boolean;
+  /** Whether that one was in storage. */
+  isStored?: boolean;
 }
 
 /** Older versions stashed the project alone. */
@@ -260,11 +293,11 @@ async function recoverUnsaved(db: IDBDatabase): Promise<void> {
   let stash: Stash | null;
   try { stash = readStash(); } catch { return; }
   if (stash) {
-    const { project, base, changed } = stash;
+    const { project, base, changed, isStored } = stash;
     const id = project.diagram.id;
     const stored = parseRecord(await result(db.transaction(RECORDS, "readonly").objectStore(RECORDS).get(id)));
     if (base !== undefined) {
-      const { copy } = await writeTo(db, project, { updatedAt: base, changes: () => ({ stored: true, own: changed !== false }) });
+      const { copy } = await writeTo(db, project, { updatedAt: base, changes: () => ({ stored: true, own: changed !== false }), isOnlySeen: sync.isSetUp() && isStored && changed === false });
       if (copy) recoveredCopies.set(id, copy.diagram.id);
     } else if (!stored || (project.updatedAt ?? "") > (stored.updatedAt ?? "")) await writeTo(db, project);
   }
@@ -288,7 +321,7 @@ async function removeEntry(id: string): Promise<void> {
  */
 export function stashUnsavedProject(project: Project, base?: Project): boolean {
   try {
-    const stash: Stash = { project, ...(base && { base: toEntry(base).updatedAt, changed: !sameContent(project, base) }) };
+    const stash: Stash = { project, ...(base && { base: toEntry(base).updatedAt, changed: !sameContent(project, base), isStored: knownStored.has(base) }) };
     sessionStorage.setItem(UNSAVED_KEY, JSON.stringify(stash));
     return true;
   } catch {
@@ -309,7 +342,9 @@ export async function saveProject(project: Project, base?: Project): Promise<Sav
     return { sourceDropped: false, ...(await write(project, base)) };
   } catch (error) {
     if (!isQuotaExceeded(error) || project.diagram.sourceContent === undefined) throw error;
-    return { sourceDropped: true, ...(await write({ ...project, diagram: { ...project.diagram, sourceContent: undefined } }, base)) };
+    const written = await write({ ...project, diagram: { ...project.diagram, sourceContent: undefined } }, base);
+    if (!written.newer && !written.deleted) known(project);
+    return { sourceDropped: true, ...written };
   }
 }
 export async function saveDiagram(diagram: Diagram): Promise<void> {
@@ -328,10 +363,10 @@ export async function loadProject(id: string): Promise<Project | null> {
     return null;
   }
   if (data === undefined) return null;
-  const project = parseRecord(data);
+  const project = parseStored(data);
   if (project?.diagram.id === id) return known(project);
   // Unreadable record: drop it from the recent list, which never parses records.
-  await removeEntry(id).catch(() => {});
+  if (parseRecord(data)?.diagram.id !== id) await removeEntry(id).catch(() => {});
   return null;
 }
 export async function loadDiagram(id: string): Promise<Diagram | null> {
@@ -345,6 +380,9 @@ export async function deleteDiagram(id: string): Promise<void> {
   tx.objectStore(ENTRIES).delete(id);
   await done;
   deleteChallengeHistory(id);
+  // Its link, opened again in this tab, is a project like any other
+  if (wasStored(id)) sessionStorage.removeItem(STORED_KEY);
+  announceDeleted(id);
   sync.changed();
 }
 export async function listDiagrams(): Promise<StoredDiagram[]> {
@@ -369,7 +407,7 @@ export async function lookUpProject(id: string): Promise<Project | "deleted" | n
   try {
     const data = await readRecord(id);
     if (data === undefined) return "deleted";
-    const project = parseRecord(data);
+    const project = parseStored(data);
     return project?.diagram.id === id ? known(project) : null;
   } catch {
     return null;
@@ -436,6 +474,11 @@ function sameDiagram(a: Project, b: Project): boolean {
 export function sameContent(a: Project, b: Project): boolean {
   return a === b || (sameDiagram(a, b) && JSON.stringify(normalized(a).annotations) === JSON.stringify(normalized(b).annotations));
 }
+/** Whether two diagrams have the same tables, wherever they are: the source code of one is then that of the other. */
+export function isSameSchema(a: Diagram, b: Diagram): boolean {
+  const columns = ({ tables }: Diagram) => JSON.stringify(tables.map(({ id, fields }) => [id, ...fields.map((field) => field.id)]).sort());
+  return columns(a) === columns(b);
+}
 function fork(project: Project): Project {
   return { ...project, diagram: { ...project.diagram, id: generateId() } };
 }
@@ -464,7 +507,8 @@ export async function withoutIdConflict(incoming: Project): Promise<Project> {
  */
 export async function resolveSharedProject(shared: Project, reload: boolean): Promise<Project> {
   const stored = await loadProject(shared.diagram.id);
-  if (!stored) return shared;
+  // Stored by this tab before a reload, it was deleted since: shown as such, and not saved
+  if (!stored) return wasStored(shared.diagram.id) ? known({ ...shared }) : { ...shared };
   const recovered = reload && recoveredCopies.get(shared.diagram.id);
   if (reload) return (recovered && (await loadProject(recovered))) || stored;
   // Only restore a source belonging to exactly the same shared schema and layout.

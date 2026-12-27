@@ -204,7 +204,10 @@ export function EditorLayout({ project, onProjectChange, onProjectOpened, saveSt
       return prev.filter((a) => a.id !== id);
     });
     if (deleted.some((note) => note.text.trim())) {
-      offerUndo(t("editor.noteDeleted"), () => setAnnotations((prev) => [...prev.filter((a) => a.id !== id), ...deleted]));
+      offerUndo(t("editor.noteDeleted"), () => setAnnotations((prev) => (
+        // Changed on another device, it came back meanwhile
+        prev.some((a) => a.id === id) ? prev : [...prev, ...deleted]
+      )));
     }
   }, [setAnnotations, offerUndo, t]);
 
