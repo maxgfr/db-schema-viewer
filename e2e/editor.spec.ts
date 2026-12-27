@@ -194,8 +194,11 @@ test("a shuffled layout and a deleted note can be taken back", async ({ page }) 
   const arranged = await tablePositions(page);
   await page.getByRole("button", { name: "Shuffle layout" }).click();
   await expect.poll(() => tablePositions(page)).not.toEqual(arranged);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await undo.click();
   await expect.poll(() => tablePositions(page)).toEqual(arranged);
+  // It takes a moment to go, and would take the next notice with it: nobody deletes a note that fast
+  await expect(undo).toHaveCount(0);
 
   await page.getByRole("button", { name: "Add a sticky note to the canvas" }).click();
   const note = page.locator(".react-flow__node-stickyNote");
@@ -205,7 +208,7 @@ test("a shuffled layout and a deleted note can be taken back", async ({ page }) 
   await note.hover();
   await note.getByRole("button", { name: "Delete note" }).click();
   await expect(note).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await undo.click();
   await expect(note).toContainText("Ask about orders");
   await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
   await page.reload();
