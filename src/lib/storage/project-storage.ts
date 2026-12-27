@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Diagram as DiagramSchema, encodeState, generateId, type Diagram } from "db-schema-toolkit";
 import { createProject, ProjectSchema, type Project } from "@/lib/project/project";
 import { deleteChallengeHistory, pruneChallengeHistory } from "@/lib/storage/challenge-history";
+import { sync } from "@/lib/sync/switch";
 
 /*
  * Projects live in IndexedDB. localStorage is a single ~5 MB quota per origin: too small for whole
@@ -40,6 +41,8 @@ export interface SaveResult {
   copy?: Project;
   /** Another tab changed the project and this one only its view: nothing was written, this is the stored project. */
   newer?: Project;
+  /** Synced projects only: it was deleted meanwhile and this tab changed only its view, so nothing was written. */
+  deleted?: boolean;
 }
 
 function toEntry(project: Project): StoredDiagram {
@@ -48,7 +51,7 @@ function toEntry(project: Project): StoredDiagram {
     tableCount: d.tables.length, updatedAt: project.updatedAt ?? d.updatedAt ?? d.createdAt };
 }
 
-function parseRecord(data: unknown): Project | null {
+export function parseRecord(data: unknown): Project | null {
   try {
     // Legacy diagrams become projects on their next successful save.
     return data && typeof data === "object" && "version" in data
@@ -59,7 +62,7 @@ function parseRecord(data: unknown): Project | null {
   }
 }
 
-function isQuotaExceeded(error: unknown): boolean {
+export function isQuotaExceeded(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const { name, code } = error as { name?: unknown; code?: unknown };
   return name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED" || code === 22;
@@ -154,15 +157,27 @@ async function migrateFromLocalStorage(db: IDBDatabase): Promise<void> {
 interface Base {
   updatedAt: string;
   changes(stored: Project): { stored: boolean; own: boolean };
+  /** The project was stored, and what this tab has is no different: written again, it would undo a deletion. */
+  isOnlySeen?: boolean;
+}
+
+/** Projects as this tab read them from storage, or wrote them there. */
+const knownStored = new WeakSet<Project>();
+function known(project: Project): Project {
+  knownStored.add(project);
+  return project;
 }
 
 /** Reads and writes in one transaction, so that two tabs cannot both believe that nothing changed. */
-async function writeTo(db: IDBDatabase, project: Project, base?: Base): Promise<Pick<SaveResult, "copy" | "newer">> {
+async function writeTo(db: IDBDatabase, project: Project, base?: Base): Promise<Omit<SaveResult, "sourceDropped"> & { isNew?: boolean }> {
   const tx = db.transaction([RECORDS, ENTRIES], "readwrite");
   const done = completion(tx);
   const id = project.diagram.id;
   let copy: Project | undefined;
+  let isNew = false;
   if (base) {
+    isNew = (await result(tx.objectStore(RECORDS).getKey(id))) === undefined;
+    if (isNew && base.isOnlySeen) return { deleted: true };
     const entry = StoredDiagramSchema.safeParse(await result(tx.objectStore(ENTRIES).get(id))).data;
     // The dates differ after each save of another tab; its content only when it changed more than the view
     const stored = entry && entry.updatedAt !== base.updatedAt ? parseRecord(await result(tx.objectStore(RECORDS).get(id))) : null;
@@ -176,20 +191,26 @@ async function writeTo(db: IDBDatabase, project: Project, base?: Base): Promise<
   tx.objectStore(RECORDS).put(written, written.diagram.id);
   tx.objectStore(ENTRIES).put(toEntry(written), written.diagram.id);
   await done;
-  return copy ? { copy } : {};
+  return copy ? { copy } : { isNew };
 }
 
-async function write(project: Project, base?: Project): Promise<Pick<SaveResult, "copy" | "newer">> {
-  const written = await writeTo(await openDatabase(), project, base && {
+async function write(project: Project, base?: Project): Promise<Omit<SaveResult, "sourceDropped">> {
+  const { isNew, ...written } = await writeTo(await openDatabase(), project, base && {
     updatedAt: toEntry(base).updatedAt,
     changes: (stored) => ({ stored: !sameContent(stored, base), own: !sameContent(project, base) }),
+    isOnlySeen: sync.isSetUp() && knownStored.has(base) && sameContent(project, base),
   });
+  if (!written.newer && !written.deleted) {
+    known(written.copy ?? project);
+    // A project only looked at has nothing to send
+    if (!base || isNew || written.copy || project.diagram !== base.diagram || project.annotations !== base.annotations) sync.changed();
+  }
   // Saved for real: an older copy stashed while the page was leaving is obsolete.
   try {
     const stashed = readStash();
     if (stashed && stashed.project.diagram.id === project.diagram.id && toEntry(stashed.project).updatedAt > toEntry(project).updatedAt) {
       // Newer than this save, which it follows
-      if (!written.copy && !written.newer) sessionStorage.setItem(UNSAVED_KEY, JSON.stringify({ ...stashed, base: toEntry(project).updatedAt }));
+      if (!written.copy && !written.newer && !written.deleted) sessionStorage.setItem(UNSAVED_KEY, JSON.stringify({ ...stashed, base: toEntry(project).updatedAt }));
     } else sessionStorage.removeItem(UNSAVED_KEY);
   } catch { /* blocked: nothing was stashed */ }
   return written;
@@ -295,17 +316,20 @@ export async function saveDiagram(diagram: Diagram): Promise<void> {
   const existing = await loadProject(diagram.id);
   await saveProject({ ...(existing ?? createProject(diagram)), diagram });
 }
+async function readRecord(id: string): Promise<unknown> {
+  const db = await openDatabase();
+  return result(db.transaction(RECORDS, "readonly").objectStore(RECORDS).get(id));
+}
 export async function loadProject(id: string): Promise<Project | null> {
   let data: unknown;
   try {
-    const db = await openDatabase();
-    data = await result(db.transaction(RECORDS, "readonly").objectStore(RECORDS).get(id));
+    data = await readRecord(id);
   } catch {
     return null;
   }
   if (data === undefined) return null;
   const project = parseRecord(data);
-  if (project?.diagram.id === id) return project;
+  if (project?.diagram.id === id) return known(project);
   // Unreadable record: drop it from the recent list, which never parses records.
   await removeEntry(id).catch(() => {});
   return null;
@@ -321,6 +345,7 @@ export async function deleteDiagram(id: string): Promise<void> {
   tx.objectStore(ENTRIES).delete(id);
   await done;
   deleteChallengeHistory(id);
+  sync.changed();
 }
 export async function listDiagrams(): Promise<StoredDiagram[]> {
   try {
@@ -334,6 +359,62 @@ export async function listDiagrams(): Promise<StoredDiagram[]> {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   } catch {
     return [];
+  }
+}
+
+/* ---------- Sync (`src/lib/sync/`) ---------- */
+
+/** The project as stored now, or "deleted"; null when that cannot be told. */
+export async function lookUpProject(id: string): Promise<Project | "deleted" | null> {
+  try {
+    const data = await readRecord(id);
+    if (data === undefined) return "deleted";
+    const project = parseRecord(data);
+    return project?.diagram.id === id ? known(project) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Every record as it is stored, by id. Rejects when they cannot be read: no record means that there is none. */
+export async function readStoredProjects(): Promise<Map<string, unknown>> {
+  const db = await openDatabase();
+  const records = db.transaction(RECORDS, "readonly").objectStore(RECORDS);
+  const [ids, values] = await Promise.all([result(records.getAllKeys()), result(records.getAll())]);
+  return new Map(ids.map((id, i) => [String(id), values[i]]));
+}
+
+/**
+ * Reads these records and writes what `decide` makes of them (undefined deletes one) in a single
+ * transaction. Nothing is written, and the answer is false, when it returns nothing.
+ */
+export async function replaceStoredProjects(
+  ids: string[],
+  decide: (stored: Map<string, unknown>) => Map<string, Project | undefined> | undefined,
+): Promise<boolean> {
+  const db = await openDatabase();
+  const tx = db.transaction([RECORDS, ENTRIES], "readwrite");
+  const done = completion(tx);
+  const [records, entries] = [tx.objectStore(RECORDS), tx.objectStore(ENTRIES)];
+  try {
+    const stored = new Map<string, unknown>();
+    for (const id of ids) stored.set(id, await result(records.get(id)));
+    const next = decide(stored);
+    for (const [id, project] of next ?? []) {
+      if (project) {
+        records.put(project, id);
+        entries.put(toEntry(project), id);
+      } else {
+        records.delete(id);
+        entries.delete(id);
+      }
+    }
+    await done;
+    return next !== undefined;
+  } catch (error) {
+    done.catch(() => {});
+    try { tx.abort(); } catch { /* already over */ }
+    throw error;
   }
 }
 
@@ -359,7 +440,7 @@ function fork(project: Project): Project {
   return { ...project, diagram: { ...project.diagram, id: generateId() } };
 }
 /** "Shop" → "Shop (2)" → "Shop (3)": the recent list shows both versions. */
-function numbered(project: Project): Project {
+export function numbered(project: Project): Project {
   const [, name, number] = project.diagram.name.match(/^([\s\S]*?)(?: \((\d{1,2})\))?$/)!;
   return { ...project, diagram: { ...project.diagram, name: `${name} (${Number(number ?? 1) + 1})` } };
 }
@@ -372,7 +453,7 @@ export async function withoutIdConflict(incoming: Project): Promise<Project> {
   const stored = await loadProject(incoming.diagram.id);
   if (!stored) return incoming;
   if (!sameContent(stored, incoming)) return fork(incoming);
-  return { ...incoming, diagram: { ...incoming.diagram, sourceContent: stored.diagram.sourceContent ?? incoming.diagram.sourceContent } };
+  return known({ ...incoming, diagram: { ...incoming.diagram, sourceContent: stored.diagram.sourceContent ?? incoming.diagram.sourceContent } });
 }
 
 /**
@@ -390,5 +471,5 @@ export async function resolveSharedProject(shared: Project, reload: boolean): Pr
   const withSource = stored.diagram.sourceContent && sameDiagram(stored, shared)
     ? { ...shared, diagram: { ...shared.diagram, sourceContent: stored.diagram.sourceContent } }
     : shared;
-  return sameContent(stored, shared) ? { ...withSource, updatedAt: stored.updatedAt } : fork(withSource);
+  return sameContent(stored, shared) ? known({ ...withSource, updatedAt: stored.updatedAt }) : fork(withSource);
 }

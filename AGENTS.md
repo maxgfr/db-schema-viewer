@@ -107,6 +107,10 @@ src/
     storage/
       ai-settings.ts                  # AI settings + encrypted API key (localStorage / IndexedDB)
       project-storage.ts              # Project persistence in IndexedDB (db-schema-viewer-projects)
+    sync/
+      switch.ts                       # Whether sync is set up; all the rest of it is loaded from here
+      sync.ts                         # localkeep's adapter over project-storage.ts
+      records.ts                      # What devices share of a project, and how two versions are merged
   hooks/
     use-keyboard-shortcuts.ts         # Cmd+I/E/K/S, Cmd+Shift+S, Escape
     use-project-session.ts            # Autosave, notes and view settings
@@ -120,6 +124,7 @@ src/
 - **Standalone mode**: Set `NEXT_OUTPUT_MODE=standalone` for Docker deployment with security headers.
 - **All parsing is client-side**: schema imports, dumps and fake data run in cancellable Web Workers in the web app. Toolkit parsers are regex-based and synchronous; browser APIs stay outside the package.
 - **Projects**: `src/lib/project/project.ts` validates the versioned `.dbschema.json` envelope. `useProjectSession` owns autosave, notes and view settings; storage (`src/lib/storage/project-storage.ts`) keeps one record per project plus its recent-list entry in IndexedDB, written in one transaction, and reads legacy diagrams. Projects older versions kept in localStorage (`db-schema-viewer-diagram-*`) are copied once, then removed there. A save still pending when the page goes is stashed in sessionStorage and saved on the next start. Keep credentials, chats and dump rows out of project files.
+- **Sync** (`src/lib/sync/`): optional, through [localkeep](https://github.com/maxgfr/localkeep), end-to-end encrypted, on a storage of the user. Its panel is on the home page (`landing/OwnStorage.tsx`). Import `switch.ts` only: `sync.ts` and localkeep are loaded once it is set up or its panel is opened, and with sync off nothing may change. A shared record is a project without its source (it can hold a connection string), its view and its date (both change when a project is only looked at). A save of the content calls `sync.changed()`, one of the view does not, and neither may write back a project deleted elsewhere (`isOnlySeen`). `useProjectSession` merges what comes under what is on screen, without opening the project again.
 - **Filtering**: navigation hides tables without changing the source diagram. Every export uses the full diagram, including image exports.
 - **AI dependencies**: provider SDKs load on demand (llm-connect `loadModel`); only the selected SDK must be installed by library consumers. `AISettings` is llm-connect's `LlmSettings`; its `language` is a code (`"fr"`), and the toolkit also reads the names older settings stored (`"French"`) through `languageName`.
 - **AI calls go direct**: Browser → AI provider API, never through our servers.

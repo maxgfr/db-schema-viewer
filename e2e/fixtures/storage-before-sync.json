@@ -1,0 +1,286 @@
+{
+  "localStorage": {
+    "db-schema-viewer-challenge-history:1798405871519-e140f771-f175-495c-b627-614573aab740": "[{\"score\":71,\"issueCount\":3,\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"schemaName\":\"shop\"}]",
+    "db-schema-viewer-theme": "light"
+  },
+  "entries": {
+    "1798405871519-e140f771-f175-495c-b627-614573aab740": {
+      "id": "1798405871519-e140f771-f175-495c-b627-614573aab740",
+      "name": "shop",
+      "databaseType": "postgresql",
+      "tableCount": 2,
+      "updatedAt": "2026-12-27T21:11:42.524Z"
+    },
+    "1798405904146-39e09f44-b26a-4266-b567-5dbfff033104": {
+      "id": "1798405904146-39e09f44-b26a-4266-b567-5dbfff033104",
+      "name": "blog",
+      "databaseType": "generic",
+      "tableCount": 2,
+      "updatedAt": "2026-12-27T21:11:44.158Z"
+    },
+    "Zl9kQ2rT0a": {
+      "id": "Zl9kQ2rT0a",
+      "name": "Old library",
+      "databaseType": "mysql",
+      "tableCount": 1,
+      "updatedAt": "2026-02-03T10:00:00.000Z"
+    }
+  },
+  "projects": {
+    "1798405871519-e140f771-f175-495c-b627-614573aab740": {
+      "format": "db-schema-viewer",
+      "version": 1,
+      "diagram": {
+        "id": "1798405871519-e140f771-f175-495c-b627-614573aab740",
+        "name": "shop",
+        "databaseType": "postgresql",
+        "tables": [
+          {
+            "id": "1798405871519-466a5dd2-dbc2-4b2e-a924-70cd9d191e01",
+            "name": "User",
+            "fields": [
+              {
+                "id": "1798405871519-8cef284e-162e-423d-995c-c9b365f45c7f",
+                "name": "id",
+                "type": "INTEGER",
+                "primaryKey": true,
+                "unique": false,
+                "nullable": false,
+                "default": "autoincrement()",
+                "isForeignKey": false
+              },
+              {
+                "id": "1798405871519-de083020-949b-42c0-b3a3-b0194fb32e23",
+                "name": "email",
+                "type": "VARCHAR",
+                "primaryKey": false,
+                "unique": true,
+                "nullable": false,
+                "isForeignKey": false
+              }
+            ],
+            "indexes": [],
+            "x": 0,
+            "y": 0,
+            "color": "#6366f1",
+            "isView": false
+          },
+          {
+            "id": "1798405871519-16f503e6-70dc-42f1-8208-d0ee76c37dfd",
+            "name": "Order",
+            "fields": [
+              {
+                "id": "1798405871519-8f96d90e-39e6-40c0-9a5f-d38553fb7970",
+                "name": "id",
+                "type": "INTEGER",
+                "primaryKey": true,
+                "unique": false,
+                "nullable": false,
+                "isForeignKey": false
+              },
+              {
+                "id": "1798405871519-704fbc2b-bc8a-495c-afa9-f17afad35ff1",
+                "name": "total",
+                "type": "FLOAT",
+                "primaryKey": false,
+                "unique": false,
+                "nullable": false,
+                "default": "0",
+                "isForeignKey": false
+              },
+              {
+                "id": "1798405871519-546f503a-aaba-42e9-af8b-0ca085aa5a2a",
+                "name": "userId",
+                "type": "INTEGER",
+                "primaryKey": false,
+                "unique": false,
+                "nullable": false,
+                "isForeignKey": true,
+                "references": {
+                  "table": "User",
+                  "field": "id",
+                  "onDelete": "CASCADE"
+                }
+              }
+            ],
+            "indexes": [],
+            "x": 28.19165378670788,
+            "y": 287.7156105100464,
+            "color": "#8b5cf6",
+            "isView": false
+          }
+        ],
+        "relationships": [
+          {
+            "id": "1798405871519-595414a0-69d1-430f-beb5-33e735bfead1",
+            "sourceTableId": "1798405871519-16f503e6-70dc-42f1-8208-d0ee76c37dfd",
+            "sourceFieldId": "1798405871519-546f503a-aaba-42e9-af8b-0ca085aa5a2a",
+            "targetTableId": "1798405871519-466a5dd2-dbc2-4b2e-a924-70cd9d191e01",
+            "targetFieldId": "1798405871519-8cef284e-162e-423d-995c-c9b365f45c7f",
+            "cardinality": "one-to-many"
+          }
+        ],
+        "createdAt": "2026-12-27T21:11:11.519Z",
+        "sourceContent": "datasource db {\n  provider = \"postgresql\"\n  url      = \"postgresql://admin:hunter2@db.example.com/shop\"\n}\nmodel User {\n  id     Int     @id @default(autoincrement())\n  email  String  @unique\n  orders Order[]\n}\nmodel Order {\n  id     Int   @id\n  total  Float @default(0)\n  userId Int\n  user   User  @relation(fields: [userId], references: [id], onDelete: Cascade)\n}\n"
+      },
+      "annotations": [
+        {
+          "id": "note-1-1798405872359",
+          "text": "Ask Lea about refunds",
+          "x": 8.753321872774876,
+          "y": 123.59755588458233,
+          "color": "1"
+        }
+      ],
+      "viewSettings": {
+        "viewport": {
+          "x": 307.6842105263158,
+          "y": 32,
+          "zoom": 1.7026315789473685
+        },
+        "erdNotation": "uml"
+      },
+      "updatedAt": "2026-12-27T21:11:42.524Z"
+    },
+    "1798405904146-39e09f44-b26a-4266-b567-5dbfff033104": {
+      "format": "db-schema-viewer",
+      "version": 1,
+      "diagram": {
+        "id": "1798405904146-39e09f44-b26a-4266-b567-5dbfff033104",
+        "name": "blog",
+        "databaseType": "generic",
+        "tables": [
+          {
+            "id": "1798405904146-147146a3-6b30-4f44-9bd5-176a0754849d",
+            "name": "posts",
+            "fields": [
+              {
+                "id": "1798405904146-485f8ec2-0f2e-4e91-9f9b-4325bd76b9ba",
+                "name": "id",
+                "type": "INT",
+                "primaryKey": true,
+                "unique": false,
+                "nullable": false,
+                "isForeignKey": false
+              },
+              {
+                "id": "1798405904146-93cc0dac-4386-4e9d-b5d4-30dc7cddf9e6",
+                "name": "title",
+                "type": "TEXT",
+                "primaryKey": false,
+                "unique": false,
+                "nullable": true,
+                "isForeignKey": false
+              }
+            ],
+            "indexes": [],
+            "x": 0,
+            "y": 0,
+            "color": "#6366f1",
+            "isView": false
+          },
+          {
+            "id": "1798405904146-e6c9273a-9795-459a-92f6-2799cdff8e25",
+            "name": "comments",
+            "fields": [
+              {
+                "id": "1798405904146-07aa40e7-289b-4177-9585-8e6ccead1edb",
+                "name": "id",
+                "type": "INT",
+                "primaryKey": true,
+                "unique": false,
+                "nullable": false,
+                "isForeignKey": false
+              },
+              {
+                "id": "1798405904146-9df1a700-ceb8-4067-8154-5c21784dd227",
+                "name": "post_id",
+                "type": "INT",
+                "primaryKey": false,
+                "unique": false,
+                "nullable": true,
+                "isForeignKey": true,
+                "references": {
+                  "table": "posts",
+                  "field": "id"
+                }
+              },
+              {
+                "id": "1798405904146-333d0b40-bba1-44d7-9326-84430e31360b",
+                "name": "body",
+                "type": "TEXT",
+                "primaryKey": false,
+                "unique": false,
+                "nullable": true,
+                "isForeignKey": false
+              }
+            ],
+            "indexes": [],
+            "x": 0,
+            "y": 256,
+            "color": "#8b5cf6",
+            "isView": false
+          }
+        ],
+        "relationships": [
+          {
+            "id": "1798405904146-563fc44e-beba-465e-bfa9-91dfa453490a",
+            "sourceTableId": "1798405904146-e6c9273a-9795-459a-92f6-2799cdff8e25",
+            "sourceFieldId": "1798405904146-9df1a700-ceb8-4067-8154-5c21784dd227",
+            "targetTableId": "1798405904146-147146a3-6b30-4f44-9bd5-176a0754849d",
+            "targetFieldId": "1798405904146-485f8ec2-0f2e-4e91-9f9b-4325bd76b9ba",
+            "cardinality": "one-to-many"
+          }
+        ],
+        "createdAt": "2026-12-27T21:11:44.146Z",
+        "sourceContent": "CREATE TABLE posts (id INT PRIMARY KEY, title TEXT);\nCREATE TABLE comments (id INT PRIMARY KEY, post_id INT REFERENCES posts(id), body TEXT);\nINSERT INTO posts VALUES (1, 'A private title');"
+      },
+      "annotations": [],
+      "viewSettings": {
+        "viewport": {
+          "x": 307.6842105263158,
+          "y": 32,
+          "zoom": 1.7026315789473685
+        }
+      },
+      "updatedAt": "2026-12-27T21:11:44.158Z"
+    },
+    "Zl9kQ2rT0a": {
+      "id": "Zl9kQ2rT0a",
+      "name": "Old library",
+      "databaseType": "mysql",
+      "createdAt": "2026-02-03T10:00:00.000Z",
+      "relationships": [],
+      "tables": [
+        {
+          "id": "t1",
+          "name": "books",
+          "x": 40,
+          "y": 60,
+          "indexes": [],
+          "isView": false,
+          "fields": [
+            {
+              "id": "f1",
+              "name": "id",
+              "type": "INT",
+              "primaryKey": true,
+              "unique": false,
+              "nullable": false,
+              "isForeignKey": false
+            },
+            {
+              "id": "f2",
+              "name": "title",
+              "type": "VARCHAR(200)",
+              "primaryKey": false,
+              "unique": false,
+              "nullable": true,
+              "isForeignKey": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

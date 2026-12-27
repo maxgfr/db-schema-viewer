@@ -7,6 +7,7 @@ import { DEFAULT_FILTERS, type Project } from "@/lib/project/project";
 import { filterDiagram } from "@/lib/graph/navigation";
 import { parseSchemaInput } from "@/lib/parsing/parse-input";
 import { warnUnread } from "@/lib/parsing/warn-unread";
+import { sync } from "@/lib/sync/switch";
 import type { SaveStatus } from "@/hooks/use-project-session";
 import { toast } from "sonner";
 import {
@@ -63,6 +64,7 @@ interface EditorLayoutProps {
   onProjectOpened: (project: Project) => Promise<boolean> | boolean | void;
   saveStatus: SaveStatus;
   onSave: () => Promise<boolean> | boolean;
+  onKeepDeleted: () => void;
   onBack: () => void;
   theme: Theme;
   themeMode: ThemeMode;
@@ -82,7 +84,7 @@ function visibleCenter(): { x: number; y: number } {
   return { x: (pane.width / 2 - tx) / (zoom || 1), y: (pane.height / 2 - ty) / (zoom || 1) };
 }
 
-export function EditorLayout({ project, onProjectChange, onProjectOpened, saveStatus, onSave, onBack, theme, themeMode, onToggleTheme }: EditorLayoutProps) {
+export function EditorLayout({ project, onProjectChange, onProjectOpened, saveStatus, onSave, onKeepDeleted, onBack, theme, themeMode, onToggleTheme }: EditorLayoutProps) {
   const { diagram, annotations, viewSettings } = project;
   const erdNotation = viewSettings.erdNotation ?? "crowsfoot";
   const coloredEdges = viewSettings.coloredEdges ?? false;
@@ -169,10 +171,17 @@ export function EditorLayout({ project, onProjectChange, onProjectOpened, saveSt
   useEffect(() => () => { toast.dismiss(UNDO_TOAST); }, []);
 
   const handleShuffle = useCallback(() => {
-    const before = diagram.tables.map(({ id, x, y }) => ({ id, x, y }));
-    onDiagramUpdate({ ...diagram, tables: shuffleLayout(diagram.tables) });
-    offerUndo(t("editor.layoutShuffled"), () => handleTablePositionsUpdate(before));
-  }, [diagram, onDiagramUpdate, offerUndo, handleTablePositionsUpdate, t]);
+    const before = new Map(diagram.tables.map(({ id, x, y }) => [id, { x, y }]));
+    const tables = shuffleLayout(diagram.tables);
+    const shuffled = new Map(tables.map((table) => [table.id, table]));
+    onDiagramUpdate({ ...diagram, tables });
+    offerUndo(t("editor.layoutShuffled"), () => onProjectChange((current) => ({ diagram: { ...current.diagram, tables: current.diagram.tables.map((table) => {
+      const [from, to] = [before.get(table.id), shuffled.get(table.id)];
+      // Synced, a table may have been moved on another device since: that is not undone
+      const isMoved = sync.isSetUp() && (table.x !== to?.x || table.y !== to?.y);
+      return from && !isMoved ? { ...table, ...from } : table;
+    }) } })));
+  }, [diagram, onDiagramUpdate, offerUndo, onProjectChange, t]);
 
   const handleAddAnnotation = useCallback(() => {
     annotationCounter.current++;
@@ -275,6 +284,7 @@ export function EditorLayout({ project, onProjectChange, onProjectOpened, saveSt
         <div role="status" className="text-xs text-muted-foreground">
           {t(`project.${saveStatus}`)}
           {saveStatus === "error" && <button className="ml-2 rounded px-2 py-1 text-foreground underline" onClick={() => { void onSave(); }}>{t("project.retry")}</button>}
+          {saveStatus === "deleted" && <button className="ml-2 rounded px-2 py-1 text-foreground underline" onClick={onKeepDeleted}>{t("project.keep")}</button>}
         </div>
         <div className="flex-1" />
 

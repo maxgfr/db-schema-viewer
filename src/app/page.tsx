@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { getStateFromUrl, generateShareUrl } from "@/lib/sharing/encode-state";
 import { createProject, type Project } from "@/lib/project/project";
 import { resolveSharedProject, withoutIdConflict } from "@/lib/storage/project-storage";
+import { sync } from "@/lib/sync/switch";
 import { useProjectSession } from "@/hooks/use-project-session";
 import { useTheme } from "@/hooks/use-theme";
 import { useTranslation } from "@/lib/i18n/context";
@@ -13,15 +14,19 @@ import { EditorLayout } from "./_components/canvas/EditorLayout";
 
 export default function Home() {
   const { t } = useTranslation();
-  const { project, sessionKey, saveStatus, openProject, updateProject, closeProject, flush } = useProjectSession({
+  const { project, sessionKey, saveStatus, openProject, updateProject, closeProject, keepDeleted, flush } = useProjectSession({
     confirmDiscard: () => window.confirm(t("project.confirmDiscardUnsaved")),
     onSourceDropped: () => toast.warning(t("project.sourceDropped")),
     onSavedAsCopy: (name) => toast.warning(t("project.savedAsCopy", { name })),
     onNewerVersion: () => toast.info(t("project.newerVersion")),
+    onKeptApart: (name) => toast.warning(t("project.keptApart", { name })),
   });
   const [mounted, setMounted] = useState(false);
   const initialized = useRef(false);
   const { theme, mode, toggleTheme } = useTheme();
+
+  // What fails here is said by the panel, and tried again at the next change.
+  useEffect(() => { if (sync.isSetUp()) sync.load().catch(() => {}); }, []);
 
   useEffect(() => {
     if (initialized.current) return;
@@ -45,8 +50,14 @@ export default function Home() {
       .finally(() => setMounted(true));
   }, [openProject, t]);
 
+  const isDeleted = saveStatus === "deleted";
   useEffect(() => {
     if (!project) return;
+    if (isDeleted) {
+      // The address holds the project too: a reload would bring it back
+      window.history.replaceState({}, "", window.location.pathname + window.location.search);
+      return;
+    }
     const timer = setTimeout(() => {
       try {
         const url = new URL(generateShareUrl(project.diagram, project.annotations, project.viewSettings));
@@ -56,7 +67,7 @@ export default function Home() {
       }
     }, 500);
     return () => clearTimeout(timer);
-  }, [project]);
+  }, [project, isDeleted]);
 
   const handleOpen = useCallback(async (next: Project): Promise<boolean> => {
     // Save the current project first so an import is compared with what is really stored.
@@ -81,6 +92,7 @@ export default function Home() {
       onProjectOpened={handleOpen}
       saveStatus={saveStatus}
       onSave={flush}
+      onKeepDeleted={keepDeleted}
       onBack={handleBack}
       theme={theme}
       themeMode={mode}

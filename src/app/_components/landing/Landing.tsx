@@ -26,6 +26,7 @@ import {
 import type { Project } from "@/lib/project/project";
 import { parseSchemaInput } from "@/lib/parsing/parse-input";
 import { warnUnread } from "@/lib/parsing/warn-unread";
+import { OwnStorage } from "./OwnStorage";
 import { RecentProjects } from "./RecentProjects";
 import { SAMPLE_SCHEMAS } from "db-schema-toolkit";
 import { SCHEMA_TEMPLATES } from "db-schema-toolkit";
@@ -199,6 +200,7 @@ export function Landing({ onProjectOpened, theme, themeMode, onToggleTheme }: La
       </div>
 
       <RecentProjects onOpen={onProjectOpened} />
+      <OwnStorage theme={theme} />
       {loadingSample && <p role="status" className="text-center text-sm text-muted-foreground">{t("project.importing")}</p>}
       {/* Samples — Tabbed */}
       <div className="mx-auto max-w-6xl px-6 py-12">

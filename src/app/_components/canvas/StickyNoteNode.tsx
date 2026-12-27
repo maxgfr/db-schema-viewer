@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { type NodeProps } from "@xyflow/react";
 import { X } from "lucide-react";
 import { useTranslation } from "@/lib/i18n/context";
@@ -33,6 +33,19 @@ function StickyNoteNodeComponent({ id, data }: NodeProps) {
   const { text, color, onTextChange, onDelete, onColorChange } = data as unknown as StickyNoteData;
   const [isEditing, setIsEditing] = useState(false);
   const [showColors, setShowColors] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  /** Everything typed since the field opened. A text that is none of it comes from another device. */
+  const typed = useRef(new Set<string>());
+  useEffect(() => {
+    if (!field.current || field.current.value === text || typed.current.has(text)) return;
+    const { selectionStart, selectionEnd } = field.current;
+    field.current.value = text;
+    field.current.setSelectionRange(selectionStart, selectionEnd);
+  }, [text]);
+  const edit = () => {
+    typed.current = new Set([text]);
+    setIsEditing(true);
+  };
   const colorClasses = getColorClasses(color);
 
   return (
@@ -73,9 +86,13 @@ function StickyNoteNodeComponent({ id, data }: NodeProps) {
 
       {isEditing ? (
         <textarea
+          ref={field}
           autoFocus
           defaultValue={text}
-          onChange={(event) => onTextChange(id, event.target.value)}
+          onChange={(event) => {
+            typed.current.add(event.target.value);
+            onTextChange(id, event.target.value);
+          }}
           onBlur={() => setIsEditing(false)}
           onKeyDown={(e) => {
             if (e.key === "Escape") e.currentTarget.blur();
@@ -86,11 +103,11 @@ function StickyNoteNodeComponent({ id, data }: NodeProps) {
         />
       ) : (
         <div
-          onDoubleClick={() => setIsEditing(true)}
+          onDoubleClick={edit}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              setIsEditing(true);
+              edit();
             }
           }}
           role="button"

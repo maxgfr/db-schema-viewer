@@ -49,6 +49,31 @@ html.light {
   --color-ring: #4f46e5;
 }
 
+/* localkeep's panel (OwnStorage.tsx). Its lines are the borders of its fields: --color-border is too faint for them. */
+.own-storage {
+  --lk-accent: #818cf8;
+  --lk-on-accent: #0f172a;
+  --lk-bg: var(--color-card);
+  --lk-fg: var(--color-foreground);
+  --lk-muted: #a8b4c6;
+  --lk-line: #7c8ba1;
+  --lk-danger: #fca5a5;
+  --lk-radius: var(--radius-lg);
+  --lk-font: var(--font-sans);
+}
+/* Tailwind resets the padding of every element, custom ones included. */
+.own-storage localkeep-panel {
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+}
+html.light .own-storage {
+  --lk-accent: #4f46e5;
+  --lk-on-accent: #ffffff;
+  --lk-muted: #57606a;
+  --lk-line: #7c8797;
+  --lk-danger: #b91c1c;
+}
+
 @keyframes fade-in {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
