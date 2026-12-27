@@ -85,13 +85,36 @@ function mergeDiagrams(base: Diagram | undefined, mine: Diagram, theirs: Diagram
   return { diagram: { ...schema, tables }, disputed };
 }
 
+const isCopyOf = (id: string, other: Note): boolean => other.id.startsWith(`${id}-`) && /^\d+$/.test(other.id.slice(id.length + 1));
+
+/**
+ * `made` holds "note" and "note-2" where `other`, which has not heard of it, still has one note:
+ * what `other` did to it since is for "note-2", which kept its text.
+ */
+function followCopies(before: Map<string, Note>, made: Map<string, Note>, other: Map<string, Note>): void {
+  for (const [id, from] of [...before]) {
+    if (made.get(id)?.text === from.text) continue;
+    const copy = [...made.values()].find((one) => isCopyOf(id, one) && one.text === from.text && !before.has(one.id) && !other.has(one.id));
+    if (!copy) continue;
+    const note = other.get(id);
+    before.delete(id);
+    other.delete(id);
+    before.set(copy.id, copy);
+    if (!note) continue;
+    const { x, y } = note.x === from.x && note.y === from.y ? copy : note;
+    other.set(copy.id, { ...note, id: copy.id, x, y, color: note.color === from.color ? copy.color : note.color });
+  }
+}
+
 /**
  * Every note of both sides, but those one of them deleted. A note written on both becomes two, side
- * by side: "note" and "note-2", which follow what each side goes on writing. `disputed`: a note was moved, or got another colour, on both sides.
+ * by side: "note" and "note-2". `disputed`: a note was moved, or got another colour, on both sides.
  */
 function mergeNotes(base: Note[], mine: Note[], theirs: Note[]): { notes: Note[]; disputed: boolean } | undefined {
   const [before, here, there] = [byId(base), byId(mine), byId(theirs)];
   if (!before || !here || !there) return undefined;
+  followCopies(before, there, here);
+  followCopies(before, here, there);
   const ids = new Set([...there.keys(), ...here.keys()]);
   const notes: Note[] = [];
   const split: Note[] = [];
@@ -115,14 +138,7 @@ function mergeNotes(base: Note[], mine: Note[], theirs: Note[]): { notes: Note[]
   }
   for (const note of split) {
     const { id, text } = note;
-    const others = notes.filter((other) => other.id.startsWith(`${id}-`) && /^\d+$/.test(other.id.slice(id.length + 1)));
-    if (others.some((other) => other.text === text)) continue;
-    // The other side already made a note of what this one had written until then, and went on
-    const earlier = others.find((other) => other.text === before.get(id)?.text && here.get(other.id)?.text !== other.text);
-    if (earlier) {
-      notes[notes.indexOf(earlier)] = { ...earlier, text };
-      continue;
-    }
+    if (notes.some((other) => isCopyOf(id, other) && other.text === text)) continue;
     let number = 2;
     while (ids.has(`${id}-${number}`)) number++;
     ids.add(`${id}-${number}`);

@@ -100,10 +100,25 @@ describe("a project changed on two devices", () => {
     const phone = withNotes(base, at("phone"));
     const split = mergeShared(base, withNotes(base, at("desktop")), phone)!;
     const merged = mergeShared(phone, withNotes(base, at("phone+")), split)!;
-    expect(merged.annotations.map(({ id, text }) => [id, text])).toEqual([[note.id, "phone+"], [`${note.id}-2`, "desktop"]]);
+    expect(merged.annotations.map(({ id, text }) => [id, text])).toEqual([[note.id, "desktop"], [`${note.id}-2`, "phone+"]]);
     // And back on the other side
     const again = mergeShared(split, withNotes(base, at("desktop+"), split.annotations[1]!), merged)!;
     expect(again.annotations.map(({ text }) => text).sort()).toEqual(["desktop+", "phone+"]);
+  });
+  it("writes over no note that both already had", () => {
+    const two = (one: string, other: string) => withNotes(base, { ...note, text: one }, { ...note, id: `${note.id}-2`, text: other });
+    const merged = mergeShared(two("In progress", "Backlog"), two("Done", "Backlog"), two("Blocked", "In progress"));
+    expect(merged?.annotations.map(({ text }) => text).sort()).toEqual(["Blocked", "Done", "In progress"]);
+  });
+  it("deletes the note that was deleted, not the one that took its id meanwhile", () => {
+    const phone = withNotes(base, { ...note, text: "Call Lea" });
+    const split = mergeShared(base, withNotes(base, { ...note, text: "Email the invoice" }), phone)!;
+    expect(split.annotations).toHaveLength(2);
+    for (const merged of both(withNotes(base), split, phone)) expect(merged?.annotations.map(({ text }) => text)).toEqual(["Email the invoice"]);
+    // The same for where it goes, and its colour
+    for (const merged of both(withNotes(base, { ...note, text: "Call Lea", x: 900, color: "5" }), split, phone)) {
+      expect(merged?.annotations.map(({ text, x, color }) => [text, x, color]).sort()).toEqual([["Call Lea", 900, "5"], ["Email the invoice", note.x, note.color]]);
+    }
   });
   it("adds the other text of a note once, however often it comes", () => {
     const old = withNotes(base, { ...note, text: "old" });

@@ -10,7 +10,7 @@ import { fr } from "@/lib/i18n/translations/fr";
 import type { Project } from "@/lib/project/project";
 import { isQuotaExceeded, isSameSchema, isWhole, parseRecord, readStoredProjects, replaceStoredProjects } from "@/lib/storage/project-storage";
 import { forkShared, idOf, isForkOf, isProject, keyOf, mergeProjects, mergeShared, readShared, sharedPart, type SharedProject } from "./records";
-import { announceSynced, saveOpenProject } from "./switch";
+import { announceDeleted, announceSynced, saveOpenProject } from "./switch";
 
 export { mountPanel } from "localkeep/panel";
 
@@ -71,7 +71,7 @@ export const adapter: Adapter = {
     await saveScreen();
     const asIs = (key: string, value: unknown) => value === undefined ? undefined : JSON.stringify(readShared(key, value) ?? null);
     try {
-      return await replaceStoredProjects([...put.keys(), ...remove].map(idOf), (stored) => {
+      const isDone = await replaceStoredProjects([...put.keys(), ...remove].map(idOf), (stored) => {
         // Disconnected while this waited for its turn.
         if (signal?.aborted) throw new KeepError("stopped");
         for (const [id, data] of stored) {
@@ -105,6 +105,9 @@ export const adapter: Adapter = {
         }
         return next;
       });
+      // The tabs that show one would save it again: they do not hear of an import by localkeep when it is off
+      if (isDone) for (const key of remove) announceDeleted(idOf(key), true);
+      return isDone;
     } catch (error) {
       throw isQuotaExceeded(error) ? new KeepError("local-full") : error;
     }

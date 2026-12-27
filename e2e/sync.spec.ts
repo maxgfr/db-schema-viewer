@@ -26,7 +26,13 @@ test.beforeEach(async ({ context }) => {
 });
 async function prepare(context: BrowserContext) {
   await serveGithub(context, github);
+  // The clock hides whether the page was reloaded, which the app asks
+  await context.addInitScript(() => { Object.assign(window, { opened: performance.getEntriesByType("navigation") }); });
   await context.clock.install();
+  await context.addInitScript(() => {
+    const { opened } = window as unknown as { opened: PerformanceEntryList };
+    performance.getEntriesByType = (type) => (type === "navigation" ? opened : []);
+  });
   context.on("page", (page) => page.on("dialog", (dialog) => dialog.accept()));
 }
 

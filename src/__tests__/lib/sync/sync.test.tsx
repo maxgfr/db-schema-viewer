@@ -266,6 +266,61 @@ it("opens a link again as a new project once its project was deleted in this tab
   expect(result.current.saveStatus).toBe("saved");
 });
 
+it("saves a link that came for a project deleted elsewhere, unless the page is only loaded again", async () => {
+  await shared();
+  const session = await open("shop");
+  const received = { ...session.current.project!, annotations: [note("a", "Updated")] };
+  cleanup();
+  await phoneChanges("shop", undefined);
+  await syncHere();
+  // This tab wrote it, before the link came
+  sessionStorage.setItem("db-schema-viewer:stored-project", "shop");
+  const { result } = renderHook(useProjectSession);
+  await act(async () => { await result.current.openProject(await resolveSharedProject(received, false)); await result.current.flush(); });
+  expect(result.current.saveStatus).toBe("saved");
+  expect((await loadProject("shop"))?.annotations[0]?.text).toBe("Updated");
+});
+
+it("still offers to keep a deleted project after an edit that changes nothing", async () => {
+  await shared();
+  await phoneChanges("shop", { annotations: [note("a", "Same colour")] });
+  await syncHere();
+  const session = await open("shop");
+  await phoneChanges("shop", undefined);
+  await syncHere();
+  act(() => session.current.updateProject(({ annotations }) => ({ annotations: annotations.map((one) => ({ ...one })) })));
+  await act(async () => { await session.current.flush(); });
+  expect(session.current.saveStatus).toBe("deleted");
+});
+
+it("tells the other tabs what replacing everything by a file removed, without a storage too", async () => {
+  await saveProject(project("blog"));
+  const file = await keep.exportFile();
+  await saveProject(project("shop"));
+  const heard: unknown[] = [];
+  const other = new BroadcastChannel("db-schema-viewer:deleted");
+  other.onmessage = ({ data }) => heard.push(data);
+  await keep.importFile(file, { mode: "replace" });
+  await vi.waitFor(() => expect(heard).toEqual(["shop"]));
+  other.close();
+});
+
+it("does not bring back what another tab removed, without a storage", async () => {
+  await saveProject(project("shop"));
+  const session = await open("shop");
+  await deleteDiagram("shop");
+  const other = new BroadcastChannel("db-schema-viewer:deleted");
+  other.postMessage("shop");
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(session.current.saveStatus).toBe("deleted");
+  });
+  other.close();
+  act(() => session.current.updateProject({ viewSettings: { coloredEdges: true } }));
+  await act(async () => { await session.current.flush(); });
+  expect(await names()).toEqual([]);
+});
+
 it("does not bring a deleted project back with a view that was not saved before a reload", async () => {
   await shared();
   const session = await open("shop");

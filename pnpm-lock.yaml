@@ -53,6 +53,9 @@ importers:
       llm-connect:
         specifier: ^3.0.7
         version: 3.0.7(@ai-sdk/anthropic@4.0.115(zod@4.6.7))(@ai-sdk/gateway@4.0.163(zod@4.6.7))(@ai-sdk/google@4.0.133(zod@4.6.7))(@ai-sdk/mistral@4.0.95(zod@4.6.7))(@ai-sdk/openai-compatible@3.0.100(zod@4.6.7))(@ai-sdk/openai@4.0.130(zod@4.6.7))(ai@7.1.1(zod@4.6.7))(react@19.2.4)
+      localkeep:
+        specifier: ^1.1.1
+        version: 1.1.1
       lucide-react:
         specifier: ^1.89.0
         version: 1.89.0(@types/react@19.2.14)(react@19.2.4)
@@ -3378,6 +3381,9 @@ packages:
   load-tsconfig@0.2.5:
     resolution: {integrity: sha512-IXO6OCs9yg8tMKzfPZ1YmheJbZCiEsnBdcB03l0OcfK9prKnJb96siuHCr5Fl37/yo9DnKU+TLpxzTUspw9shg==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
+
+  localkeep@1.1.1:
+    resolution: {integrity: sha512-A1Y1FVh/RO22rSTWbOnxKEqYeYYrlUAHcczv8qdUACuPYu9v9vMUvoGXxVndjaBgj8KK9BlBV/opH9o1/mKS/w==}
 
   locate-path@2.0.0:
     resolution: {integrity: sha512-NCI2kiDkyR7VeEKm27Kda/iQHyKJe1Bu0FlTbYp3CqJu+9IFe9bLyAjMxf5ZDDbEg+iMPzB5zYyUTSm8wVTKmA==}
@@ -7975,6 +7981,10 @@ snapshots:
       strip-bom: 3.0.0
 
   load-tsconfig@0.2.5: {}
+
+  localkeep@1.1.1:
+    dependencies:
+      pqbox: 1.4.2
 
   locate-path@2.0.0:
     dependencies:

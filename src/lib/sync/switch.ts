@@ -19,7 +19,7 @@ export interface SyncedChange {
 
 const listeners = new Set<(change: SyncedChange) => void>();
 
-/** Tells the other tabs which project this one deleted: saved again by one that shows it, it would come back on every device. */
+/** Tells the other tabs which project was deleted here: saved again by one that shows it, it would come back on every device. */
 const DELETED = "db-schema-viewer:deleted";
 let deletions: BroadcastChannel | undefined;
 
@@ -28,7 +28,7 @@ export function onSynced(listener: (change: SyncedChange) => void): () => void {
   if (!deletions && typeof BroadcastChannel === "function") {
     deletions = new BroadcastChannel(DELETED);
     deletions.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (sync.isSetUp()) announceSynced({ ids: new Set([String(data)]), merge: () => undefined, isForkOf: () => false });
+      announceSynced({ ids: new Set([String(data)]), merge: () => undefined, isForkOf: () => false });
     };
   }
   return () => {
@@ -39,8 +39,9 @@ export function onSynced(listener: (change: SyncedChange) => void): () => void {
   };
 }
 
-export function announceDeleted(id: string): void {
-  if (!sync.isSetUp() || typeof BroadcastChannel !== "function") return;
+/** What a file replaces is told without a storage too: `isAlways`. */
+export function announceDeleted(id: string, isAlways = sync.isSetUp()): void {
+  if (!isAlways || typeof BroadcastChannel !== "function") return;
   // The channel that this tab listens to does not hear itself
   const channel = deletions ?? new BroadcastChannel(DELETED);
   channel.postMessage(id);

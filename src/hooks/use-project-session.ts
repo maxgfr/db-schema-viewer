@@ -47,6 +47,7 @@ export function useProjectSession(options: ProjectSessionOptions = {}) {
         // Whatever became of the sync since
         if (isDeleted.current && sameContent(snapshot, opened)) {
           persisted.current = snapshot;
+          setSaveStatus("deleted");
           return true;
         }
         const { sourceDropped, copy, newer, deleted } = await saveProject(snapshot, opened);

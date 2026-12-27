@@ -508,7 +508,7 @@ export async function withoutIdConflict(incoming: Project): Promise<Project> {
 export async function resolveSharedProject(shared: Project, reload: boolean): Promise<Project> {
   const stored = await loadProject(shared.diagram.id);
   // Stored by this tab before a reload, it was deleted since: shown as such, and not saved
-  if (!stored) return wasStored(shared.diagram.id) ? known({ ...shared }) : { ...shared };
+  if (!stored) return reload && wasStored(shared.diagram.id) ? known({ ...shared }) : { ...shared };
   const recovered = reload && recoveredCopies.get(shared.diagram.id);
   if (reload) return (recovered && (await loadProject(recovered))) || stored;
   // Only restore a source belonging to exactly the same shared schema and layout.
