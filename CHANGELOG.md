@@ -1,3 +1,16 @@
+# [3.4.0](https://github.com/maxgfr/db-schema-viewer/compare/v3.3.1...v3.4.0) (2026-12-27)
+
+
+### Bug Fixes
+
+* close the gaps found in the review of the sync ([ccf6434](https://github.com/maxgfr/db-schema-viewer/commit/ccf64346a117579d2d761cb59c92c152d8742737))
+* keep every note of a second conflict, and what was deleted deleted ([33bbd5e](https://github.com/maxgfr/db-schema-viewer/commit/33bbd5e8db479b3aa22ea415eca84ee10306b7ce))
+
+
+### Features
+
+* keep the data on a storage of your own ([2f45a6a](https://github.com/maxgfr/db-schema-viewer/commit/2f45a6a9a5eddb109c0f5b42ca0a8c71abfaed79))
+
 ## [3.3.1](https://github.com/maxgfr/db-schema-viewer/compare/v3.3.0...v3.3.1) (2026-12-24)
 
 
